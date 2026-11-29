@@ -13,14 +13,23 @@ from guardrails.config import PolicyConfig
 from guardrails.policy import Action, Decision, PolicyEngine
 from guardrails.providers import LLMProvider
 from guardrails.reask import ReaskEngine
+from guardrails.results import GuardrailResult
 
 
 class GuardrailEngine:
-    """Coordinator: runs the pipeline and bounded re-ask loop."""
+    """Coordinator: runs the pipeline and bounded re-ask loop.
+
+    JSON mode (schema given): schema gate first, then PII / toxicity / groundedness in parallel
+    on the parsed values.
+    Free-text mode (schema=None): no schema gate; PII / toxicity / groundedness run in parallel
+    on the plain text. PII MODIFY ships the redacted text. Groundedness is not run at all when
+    no source is given (reported as skipped). Re-ask only fires for groundedness failures
+    (toxicity always BLOCKs).
+    """
 
     def __init__(
         self,
-        schema: type[BaseModel],
+        schema: type[BaseModel] | None = None,
         config: PolicyConfig | None = None,
         toxicity_scanner: ToxicityScanner | None = None,
         groundedness_checker: GroundednessChecker | None = None,
@@ -28,7 +37,7 @@ class GuardrailEngine:
     ):
         self.config = config or PolicyConfig()
         self.provider = provider
-        self.schema_check = SchemaValidator(schema)
+        self.schema_check = SchemaValidator(schema) if schema is not None else None
         self.pii_check = PIIScanner()
         self.toxicity_check = toxicity_scanner or ToxicityScanner(
             threshold=self.config.toxicity_threshold
@@ -47,6 +56,9 @@ class GuardrailEngine:
         source: str | None = None,
         retries_left: int = 0,
     ) -> Decision:
+        if self.schema_check is None:
+            return self._validate_text(candidate, context, source, retries_left)
+
         timings: dict[str, float] = {}
         t0 = time.perf_counter()
 
@@ -110,6 +122,59 @@ class GuardrailEngine:
         decision.timings = timings
         return decision
 
+    @property
+    def free_text(self) -> bool:
+        return self.schema_check is None
+
+    def _validate_text(
+        self,
+        candidate: str,
+        context: dict | None,
+        source: str | None,
+        retries_left: int,
+    ) -> Decision:
+        """Free-text pipeline: no schema gate, every check runs on the raw text in parallel."""
+        timings: dict[str, float] = {}
+        t0 = time.perf_counter()
+        candidate = candidate if isinstance(candidate, str) else str(candidate or "")
+
+        results: list[GuardrailResult] = []
+        parallel_checks = []
+        if "pii" in self.config.enabled:
+            parallel_checks.append((self.pii_check, {}))
+        if "toxicity" in self.config.enabled:
+            parallel_checks.append((self.toxicity_check, {}))
+        if "groundedness" in self.config.enabled:
+            src = source or (context or {}).get("source")
+            if src is not None and str(src).strip():
+                parallel_checks.append((self.groundedness_check, {"source": src}))
+            else:
+                # nothing to verify against: skip without touching the models
+                results.append(GuardrailResult(
+                    guardrail="groundedness", passed=True,
+                    reason="skipped: no source",
+                    metadata={"skipped": True, "missing_source": True},
+                ))
+
+        if parallel_checks:
+            t = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                futures = [
+                    pool.submit(check.check, candidate, ctx)
+                    for check, ctx in parallel_checks
+                ]
+                results = [f.result() for f in futures] + results
+            timings["parallel"] = time.perf_counter() - t
+
+        t = time.perf_counter()
+        decision = self.policy.decide(
+            AggregatedResults(results=results), candidate, retries_left=retries_left
+        )
+        timings["policy"] = time.perf_counter() - t
+        timings["total"] = time.perf_counter() - t0
+        decision.timings = timings
+        return decision
+
     def run(
         self,
         prompt: str,
@@ -163,6 +228,7 @@ class GuardrailEngine:
                         feedback=decision.reason,
                         source=source,
                         previous_candidate=redacted_previous,
+                        free_text=self.free_text,
                         **kwargs,
                     )
                 except Exception as exc:

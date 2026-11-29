@@ -1,0 +1,20 @@
+# Read from the working directory: run `streamlit run deploy/streamlit/app.py` from the repo root
+# (Streamlit Community Cloud does this too).
+
+[theme]
+base = "dark"
+primaryColor = "#818cf8"            # single accent: indigo
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#171b26"
+textColor = "#e5e7eb"
+borderColor = "#262b3a"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+codeFont = "JetBrains Mono:https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 15
+baseRadius = "0.6rem"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

@@ -8,7 +8,6 @@ import pytest
 
 pytest.importorskip("torch")
 pytest.importorskip("transformers")
-pytest.importorskip("sentence_transformers")
 
 from guardrails.checks.groundedness import GroundednessChecker
 

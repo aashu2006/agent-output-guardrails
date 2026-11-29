@@ -293,8 +293,8 @@ def test_missing_embedder_dependency_is_an_error_not_a_fallback(monkeypatch):
     real_import = builtins.__import__
 
     def fake_import(name, *args, **kwargs):
-        if name.startswith("sentence_transformers"):
-            raise ImportError("No module named 'sentence_transformers'")
+        if name == "transformers" or name.startswith("transformers."):
+            raise ImportError("No module named 'transformers'")
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", fake_import)

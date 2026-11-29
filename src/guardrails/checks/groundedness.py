@@ -13,6 +13,8 @@ MIN_CLAIM_WORDS = 4       # Skip fragments < 4 words
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 DEFAULT_NLI_MODEL = "cross-encoder/nli-deberta-v3-xsmall"
+EMBED_MAX_TOKENS = 256    # all-MiniLM-L6-v2 max_seq_length (sentence-transformers config)
+EMBED_BATCH_SIZE = 32
 
 # Batched interfaces:
 #   embedder(claims, chunks) -> similarity matrix, shape [len(claims)][len(chunks)]
@@ -196,23 +198,43 @@ class GroundednessChecker(Guardrail):
         if self._embedder is not None:
             return self._embedder
 
-        # No silent fallback: if the bi-encoder can't load, raise -> crash-safe error result -> BLOCK
+        # No silent fallback: if the bi-encoder can't load, raise -> crash-safe error result -> BLOCK.
+        # Plain transformers (no sentence-transformers, which drags in scipy/sklearn/pandas):
+        # same model, same recipe as its sentence-transformers config: mean pooling over
+        # non-padding tokens, L2 normalise, cosine = dot product.
         try:
-            from sentence_transformers import SentenceTransformer, util
+            import torch
+            from transformers import AutoModel, AutoTokenizer
         except ImportError as e:
             raise ImportError(
-                "GroundednessChecker default embedder requires sentence-transformers "
+                "GroundednessChecker default embedder requires transformers and torch "
                 "(pip install -e '.[ml]') or an injected embedder callable."
             ) from e
-        model = SentenceTransformer(self.embedding_model)
+        tokenizer = AutoTokenizer.from_pretrained(self.embedding_model)
+        model = AutoModel.from_pretrained(self.embedding_model)
+        model.eval()
 
-        def _st_embedder(claims: list[str], chunks: list[str]) -> list[list[float]]:
+        def _encode(texts: list[str]) -> "torch.Tensor":
+            out = []
+            for i in range(0, len(texts), EMBED_BATCH_SIZE):
+                enc = tokenizer(
+                    texts[i:i + EMBED_BATCH_SIZE], padding=True, truncation=True,
+                    max_length=EMBED_MAX_TOKENS, return_tensors="pt",
+                )
+                with torch.inference_mode():
+                    hidden = model(**enc).last_hidden_state
+                mask = enc["attention_mask"].unsqueeze(-1).to(hidden.dtype)
+                pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
+                out.append(torch.nn.functional.normalize(pooled, p=2, dim=1))
+            return torch.cat(out)
+
+        def _hf_embedder(claims: list[str], chunks: list[str]) -> list[list[float]]:
             # Source chunks encoded once per call, all claims batch-encoded in one call
-            chunk_emb = model.encode(chunks, convert_to_tensor=True, batch_size=32)
-            claim_emb = model.encode(claims, convert_to_tensor=True, batch_size=32)
-            return util.cos_sim(claim_emb, chunk_emb).tolist()
+            chunk_emb = _encode(chunks)
+            claim_emb = _encode(claims)
+            return (claim_emb @ chunk_emb.T).tolist()
 
-        self._embedder = _st_embedder
+        self._embedder = _hf_embedder
         return self._embedder
 
     def _get_nli(self) -> NLIClassifier:

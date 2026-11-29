@@ -32,7 +32,7 @@ agent-output-guardrails/
 │   ├── test_toxicity_model.py  test_groundedness_model.py   # real models, slow
 │   └── redteam/             # adversarial bypass cases
 ├── docs/                    # HLD.md, LLD.md
-└── pyproject.toml           # extras: dev (pytest), ml (transformers, torch, sentence-transformers)
+└── pyproject.toml           # extras: dev (pytest), ml (transformers, torch), llm (google-genai)
 ```
 
 **GuardrailResult (results.py)**
@@ -113,7 +113,7 @@ class Guardrail(ABC):
 2. **Split.** Strings come from `parsed` (or the raw candidate) and are split into sentences, keeping abbreviations, decimals and initials together.
 3. **Claim filter.** Questions are skipped. Anchored leading filler ("Sure, here is the answer:", "Based on the provided context,") is stripped and the rest is checked. A sentence is skipped only if it is entirely chatter (greetings, thanks, "let me know if…", "I hope this helps", "feel free to…") or shorter than 4 words.
 4. **Chunk.** The source is split into 200-word chunks with 40 words of overlap. Ranking covers all chunks; the optional `max_source_chunks` cap sets `source_truncated=True` when it applies.
-5. **Embed.** One batched call to `embedder(claims, chunks) -> sim matrix`. The default is sentence-transformers `all-MiniLM-L6-v2`, encoding chunks once and claims once. If it can't load, it raises; there is no lexical fallback.
+5. **Embed.** One batched call to `embedder(claims, chunks) -> sim matrix`. The default is `all-MiniLM-L6-v2` loaded with plain transformers (mean pooling + L2 normalisation, the same recipe as its sentence-transformers config, without pulling in scipy/sklearn/pandas), encoding chunks once and claims once. If it can't load, it raises; there is no lexical fallback.
 6. **Cosine only rejects.** Per claim, from the top `top_k`=3 chunks, only those with sim ≥ `t_low` (0.35) go to NLI. If none qualify, the claim scores 0.0 and NLI is skipped. High cosine never auto-accepts.
 7. **NLI.** All (chunk, claim) pairs go through one batched call to `cross-encoder/nli-deberta-v3-xsmall` with `text`/`text_pair` input. The entailment probability is the pair's score, and a claim's score is the max over its chunks.
 8. **Aggregate.** Score = min over claims, `passed = score >= t_ground` (0.7).
