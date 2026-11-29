@@ -59,7 +59,7 @@ STAGES = ("schema", "parallel", "policy", "total")
 ML_STAGE_REQUIREMENTS = {
     "toxicity": (["transformers", "torch"], ["unitary/toxic-bert"]),
     "groundedness": (
-        ["sentence_transformers", "transformers", "torch"],
+        ["transformers", "torch"],
         [DEFAULT_EMBEDDING_MODEL, DEFAULT_NLI_MODEL],
     ),
 }

@@ -37,7 +37,7 @@ The benchmark runs schema, PII, toxicity and groundedness. ML stages whose packa
 
 **tech stack**
 
-Python, Pydantic, HuggingFace Transformers, sentence-transformers, PyTorch, pytest
+Python, Pydantic, HuggingFace Transformers, PyTorch, google-genai (Gemini), pytest
 
 **status**
 

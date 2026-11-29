@@ -32,6 +32,7 @@ class ReaskEngine:
         feedback: str,
         source: str | None = None,
         previous_candidate: str | None = None,
+        free_text: bool = False,
     ) -> str:
         """Constructs an unambiguous repair prompt with original context and actionable feedback."""
         safe_feedback = _sanitize_untrusted_prompt_text(feedback)
@@ -47,6 +48,10 @@ class ReaskEngine:
                 safe_candidate,
             ])
         parts.append(
+            "Please return a corrected plain-text response that fixes the problem above. "
+            "If reference context is given, state only facts it supports and leave out anything "
+            "it does not cover (do not comment on what it is missing)."
+            if free_text else
             "Please return a corrected response strictly adhering to the required schema and constraints."
         )
         if source and str(source).strip():
@@ -64,6 +69,7 @@ class ReaskEngine:
         feedback: str,
         source: str | None = None,
         previous_candidate: str | None = None,
+        free_text: bool = False,
         **kwargs: Any,
     ) -> str:
         """Increments attempt counter, builds repair prompt, and requests a corrected completion."""
@@ -77,5 +83,6 @@ class ReaskEngine:
             feedback=feedback,
             source=source,
             previous_candidate=previous_candidate,
+            free_text=free_text,
         )
         return self.provider.complete(repair_prompt, **kwargs)
