@@ -1,9 +1,10 @@
 # Read from the working directory: run `streamlit run deploy/streamlit/app.py` from the repo root
 # (Streamlit Community Cloud does this too).
 #
-# Colours and type follow Split-it-Wise (dark, few greys, IBM Plex Sans + Mono, 6px corners).
-# The page title uses Instrument Serif from akshatpatil.me. Green, amber and red only ever mean
-# a decision; the one accent (#e08a68) is applied in app.py to focus rings and the main button.
+# This is the dark base. The app has its own Light · Dark toggle (light by default) and sets every
+# colour through CSS variables in app.py, so the colours here only matter before that CSS loads.
+# Fonts: Verdana (system, set in app.py CSS) everywhere, IBM Plex Mono for code and numbers. That
+# is the only web font loaded.
 
 [theme]
 base = "dark"
@@ -19,10 +20,9 @@ greenColor = "#7fd19a"
 redColor = "#f2867a"
 orangeColor = "#e5bf7a"
 yellowColor = "#e5bf7a"
-font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+font = "sans-serif"
 codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap"
-headingFont = "Instrument Serif:https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap"
-headingFontWeights = 400
+headingFont = "sans-serif"
 baseFontSize = 15
 baseRadius = "6px"
 
