@@ -66,3 +66,15 @@ def test_sample_instance_is_valid():
     M.model_validate(sample_instance(M))
     J = build_model({"type": "object", "properties": {"x": {"enum": ["p", "q"]}}, "required": ["x"]})
     assert sample_instance(J) == {"x": "p"}
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_built_models_reject_nan_and_infinity(bad):
+    from pydantic import ValidationError
+    for M in (build_model({"x": "float", "inner": {"y": "float"}}),
+              build_model({"type": "object", "properties": {"x": {"type": "number"}}})):
+        with pytest.raises(ValidationError):
+            M.model_validate({"x": bad, "inner": {"y": 1.0}})
+    nested = build_model({"x": "float", "inner": {"y": "float"}})
+    with pytest.raises(ValidationError):
+        nested.model_validate({"x": 1.0, "inner": {"y": bad}})

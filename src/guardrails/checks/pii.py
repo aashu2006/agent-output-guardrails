@@ -144,6 +144,7 @@ class PIIScanner(Guardrail):
         parsed = ctx.get("parsed")
         counts: dict[str, int] = {}
 
+        undeclared: dict[str, int] = {}
         if parsed is not None:
             cleaned = _walk_and_redact(parsed, counts)
             # prose outside a stripped code fence is never shipped, but it is still scanned
@@ -152,7 +153,14 @@ class PIIScanner(Guardrail):
                 _, outside_counts = _redact_text(outside)
                 for k, v in outside_counts.items():
                     counts[k] = counts.get(k, 0) + v
-            transformed = json.dumps(cleaned) if counts else None
+            # Whole raw answer too: PII in fields the schema does not declare is dropped
+            # (never shipped) but reported. Raw minus declared+prose = what sat in undeclared fields.
+            _, raw_counts = _redact_text(candidate)
+            for k, v in raw_counts.items():
+                extra = v - counts.get(k, 0)
+                if extra > 0:
+                    undeclared[k] = extra
+            transformed = json.dumps(cleaned) if counts or undeclared else None
         else:
             # fallback: raw text pe (schema ke bina standalone use)
             cleaned_text, counts = _redact_text(candidate)
@@ -162,5 +170,6 @@ class PIIScanner(Guardrail):
             guardrail=self.name,
             passed=True,  # PII milna failure nahi, modify case hai
             transformed_output=transformed,
-            metadata={"found": counts},  # sirf counts, values kabhi nahi
+            # sirf counts, values kabhi nahi
+            metadata={"found": counts, **({"undeclared": undeclared} if undeclared else {})},
         )

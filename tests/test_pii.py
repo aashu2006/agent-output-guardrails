@@ -112,3 +112,34 @@ def test_outside_text_is_scanned_when_parsed_is_given():
     r = pii.check("", context={"parsed": {"name": "Ravi"}, "outside_text": "mail ravi@example.com"})
     assert r.metadata["found"] == {"email": 1}
     assert r.transformed_output == '{"name": "Ravi"}'
+
+
+def test_pii_in_undeclared_fields_is_reported_separately():
+    raw = '{"name": "Ravi", "note": "mail john@gmail.com or 9876543210"}'
+    r = pii.check(raw, context={"parsed": {"name": "Ravi"}})
+    assert r.metadata["found"] == {}
+    assert r.metadata["undeclared"] == {"email": 1, "phone": 1}
+    assert r.transformed_output == '{"name": "Ravi"}'  # dropped, so it counts as a modify
+
+
+def test_declared_pii_is_not_double_counted_as_undeclared():
+    raw = '{"name": "john@gmail.com"}'
+    r = pii.check(raw, context={"parsed": {"name": "john@gmail.com"}})
+    assert r.metadata["found"] == {"email": 1}
+    assert "undeclared" not in r.metadata
+
+
+def test_redaction_that_breaks_a_field_constraint_fails_closed():
+    from pydantic import BaseModel, Field
+    from guardrails.config import PolicyConfig
+    from guardrails.engine import GuardrailEngine
+    from guardrails.policy import Action
+
+    class Short(BaseModel):
+        contact: str = Field(max_length=10)  # "[REDACTED_EMAIL]" is 16
+
+    d = GuardrailEngine(Short, config=PolicyConfig(enabled=["schema", "pii"])).validate(
+        '{"contact": "a@b.co"}')
+    assert d.action == Action.BLOCK
+    assert d.output is None
+    assert "redaction" in d.reason

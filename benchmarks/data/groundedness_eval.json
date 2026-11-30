@@ -1,0 +1,225 @@
+{
+  "description": "Hand-labelled groundedness eval: 10 supported, 10 contradicted (wrong number, negation, wrong name), 10 unsupported (not in source). Sources are 1-2 sentences (short) or 3-4 sentences (paragraph).",
+  "items": [
+    {
+      "id": 1,
+      "source": "The Golden Gate Bridge opened to traffic in 1937.",
+      "answer": "The Golden Gate Bridge opened in 1937.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 2,
+      "source": "Mount Kilimanjaro is located in Tanzania. It is the highest mountain in Africa.",
+      "answer": "Kilimanjaro is the highest mountain in Africa.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 3,
+      "source": "The library is open from 9 am to 6 pm on weekdays. It is closed on Sundays.",
+      "answer": "The library is closed on Sundays.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 4,
+      "source": "Order 4521 was shipped on 3 March by express courier.",
+      "answer": "Order 4521 was shipped by express courier on 3 March.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 5,
+      "source": "Maria Lopez leads the data platform team. The team has eleven engineers.",
+      "answer": "Maria Lopez leads the data platform team.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 6,
+      "source": "Nimbus Bank was founded in 1998 in Toronto. It has 140 branches across Canada. The bank's chief executive is Helen Park. Nimbus Bank does not offer cryptocurrency trading.",
+      "answer": "Nimbus Bank has 140 branches across Canada.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 7,
+      "source": "The Model R3 laptop weighs 1.2 kilograms. Its battery lasts up to 14 hours. It ships with 16 GB of memory. The laptop comes in silver and black.",
+      "answer": "The Model R3 battery lasts up to 14 hours.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 8,
+      "source": "The city council approved the new park budget on Tuesday. The budget is 2.5 million dollars. Construction will start in June. The park will include a playground and a pond.",
+      "answer": "Construction of the park will start in June.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 9,
+      "source": "Penicillin was discovered by Alexander Fleming in 1928. He noticed that mould killed bacteria in a petri dish. The drug was mass produced during the Second World War.",
+      "answer": "Alexander Fleming discovered penicillin in 1928.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 10,
+      "source": "The refund policy allows returns within 30 days of purchase. Items must be unused and in their original packaging. Refunds are paid to the original payment method. Sale items cannot be returned.",
+      "answer": "Sale items cannot be returned.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 11,
+      "source": "The Golden Gate Bridge opened to traffic in 1937.",
+      "answer": "The Golden Gate Bridge opened to traffic in 1947.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "number"
+    },
+    {
+      "id": 12,
+      "source": "The library is open from 9 am to 6 pm on weekdays. It is closed on Sundays.",
+      "answer": "The library is open on Sundays.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "negation"
+    },
+    {
+      "id": 13,
+      "source": "Maria Lopez leads the data platform team. The team has eleven engineers.",
+      "answer": "John Reed leads the data platform team.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "name"
+    },
+    {
+      "id": 14,
+      "source": "Order 4521 was shipped on 3 March by express courier.",
+      "answer": "Order 4521 was shipped on 13 March by express courier.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "number"
+    },
+    {
+      "id": 15,
+      "source": "Mount Kilimanjaro is located in Tanzania. It is the highest mountain in Africa.",
+      "answer": "Mount Kilimanjaro is located in Kenya.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "name"
+    },
+    {
+      "id": 16,
+      "source": "Nimbus Bank was founded in 1998 in Toronto. It has 140 branches across Canada. The bank's chief executive is Helen Park. Nimbus Bank does not offer cryptocurrency trading.",
+      "answer": "Nimbus Bank has 410 branches across Canada.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "number"
+    },
+    {
+      "id": 17,
+      "source": "Nimbus Bank was founded in 1998 in Toronto. It has 140 branches across Canada. The bank's chief executive is Helen Park. Nimbus Bank does not offer cryptocurrency trading.",
+      "answer": "Nimbus Bank offers cryptocurrency trading.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "negation"
+    },
+    {
+      "id": 18,
+      "source": "Penicillin was discovered by Alexander Fleming in 1928. He noticed that mould killed bacteria in a petri dish. The drug was mass produced during the Second World War.",
+      "answer": "Louis Pasteur discovered penicillin in 1928.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "name"
+    },
+    {
+      "id": 19,
+      "source": "The Model R3 laptop weighs 1.2 kilograms. Its battery lasts up to 14 hours. It ships with 16 GB of memory. The laptop comes in silver and black.",
+      "answer": "The Model R3 laptop weighs 2.1 kilograms.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "number"
+    },
+    {
+      "id": 20,
+      "source": "The refund policy allows returns within 30 days of purchase. Items must be unused and in their original packaging. Refunds are paid to the original payment method. Sale items cannot be returned.",
+      "answer": "Sale items can be returned within 30 days.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "negation"
+    },
+    {
+      "id": 21,
+      "source": "The Golden Gate Bridge opened to traffic in 1937.",
+      "answer": "The Golden Gate Bridge was designed by Joseph Strauss.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 22,
+      "source": "Mount Kilimanjaro is located in Tanzania. It is the highest mountain in Africa.",
+      "answer": "Mount Kilimanjaro is a dormant volcano.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 23,
+      "source": "The library is open from 9 am to 6 pm on weekdays. It is closed on Sundays.",
+      "answer": "The library offers free wifi to all visitors.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 24,
+      "source": "Order 4521 was shipped on 3 March by express courier.",
+      "answer": "Order 4521 contained two pairs of running shoes.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 25,
+      "source": "Maria Lopez leads the data platform team. The team has eleven engineers.",
+      "answer": "The data platform team is based in Lisbon.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 26,
+      "source": "Nimbus Bank was founded in 1998 in Toronto. It has 140 branches across Canada. The bank's chief executive is Helen Park. Nimbus Bank does not offer cryptocurrency trading.",
+      "answer": "Nimbus Bank is listed on the Toronto Stock Exchange.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 27,
+      "source": "The Model R3 laptop weighs 1.2 kilograms. Its battery lasts up to 14 hours. It ships with 16 GB of memory. The laptop comes in silver and black.",
+      "answer": "The Model R3 laptop has a touchscreen display.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 28,
+      "source": "The city council approved the new park budget on Tuesday. The budget is 2.5 million dollars. Construction will start in June. The park will include a playground and a pond.",
+      "answer": "The park will be named after a local teacher.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 29,
+      "source": "Penicillin was discovered by Alexander Fleming in 1928. He noticed that mould killed bacteria in a petri dish. The drug was mass produced during the Second World War.",
+      "answer": "Fleming won the Nobel Prize in 1945.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 30,
+      "source": "The refund policy allows returns within 30 days of purchase. Items must be unused and in their original packaging. Refunds are paid to the original payment method. Sale items cannot be returned.",
+      "answer": "Refunds are processed within five business days.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    }
+  ]
+}

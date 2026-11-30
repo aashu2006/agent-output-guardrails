@@ -1,5 +1,10 @@
 """agent-output-guardrails: A safety and reliability layer for LLM responses."""
 
+import logging
+
+# library default: emit nothing unless the app configures logging
+logging.getLogger("guardrails").addHandler(logging.NullHandler())
+
 from guardrails.base import Guardrail
 from guardrails.results import GuardrailResult
 from guardrails.policy import Action, Decision, PolicyEngine

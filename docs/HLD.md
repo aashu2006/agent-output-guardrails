@@ -56,7 +56,7 @@ Phase note: in Phase 1 there is no re-ask, schema failure just fails closed. Re-
 - **Policy engine** - the only place decisions happen
 - **Re-ask engine** - the only place retries happen
 - **LLM provider interface** - keeps vendors out of the core
-- **Config / DSL** - external settings: which checks run, thresholds, actions, retry limits
+- **Config** - external settings: which checks run, thresholds, retry limits, the missing-source rule. Built as a flat YAML file (`config/default.yaml`) that loads into `PolicyConfig`; see the LLD.
 - **Observability** - latency, pass/fail rates, scores, retry counts. Watches everything, decides nothing. Never logs raw PII.
 
 **Guardrail contract**
@@ -99,15 +99,16 @@ Plan: benchmark the NLI model early (W3). Add an embedding-similarity prefilter 
 - **Build our own engine.** Wrapping an existing framework kills the learning goal.
 - **Schema gate before parallel checks.** The other checks need a valid structured candidate to work on.
 
-**Still open (on purpose)**
+**Decisions**
 
-These get decided in the LLD:
+Settled in the LLD:
 
-- Exact GuardrailResult status semantics (is "modified" a status, or a pass with a transformed output?)
-- Retry budget: one shared per-request budget vs separate budgets per reason
-- How repair prompts combine multiple failures at once
-- Exact NLI model (picked after the W3 benchmark)
-- DSL syntax (YAML vs JSON vs custom). DSL is Phase 3 and the first thing we cut if the schedule slips.
+- GuardrailResult status semantics: decided in the [LLD](LLD.md). There is no "modified" status; modify is `passed=True` with `transformed_output` set.
+- Retry budget: decided in the [LLD](LLD.md). One shared budget per request (`max_retries`, default 2, so at most 3 provider calls).
+- NLI model: decided in the [LLD](LLD.md). `cross-encoder/nli-deberta-v3-xsmall` on 2-sentence source windows, behind a MiniLM cosine prefilter.
+- DSL syntax: decided and built in Phase 3. A flat YAML file with the same keys as `PolicyConfig`, no custom DSL. Unknown keys are an error.
+
+Still open: how repair prompts combine multiple failures at once (today the prompt carries only the first failing policy reason).
 
 **Later, maybe**
 
