@@ -1,3 +1,5 @@
+import json
+
 from pydantic import BaseModel
 from guardrails.engine import GuardrailEngine
 from guardrails.checks.toxicity import ToxicityScanner
@@ -36,7 +38,7 @@ def test_engine_toxicity_allows_safe_output():
 
     assert decision.action == Action.ALLOW
     assert decision.reason == "all checks passed"
-    assert decision.output == candidate
+    assert json.loads(decision.output) == json.loads(candidate)  # validated model JSON ships
 
 
 def test_engine_skips_toxicity_when_not_in_enabled():
@@ -69,7 +71,7 @@ def test_engine_runs_groundedness_in_parallel():
 
     assert decision.action == Action.ALLOW
     assert "parallel" in decision.timings
-    assert decision.output == candidate
+    assert json.loads(decision.output) == json.loads(candidate)  # validated model JSON ships
 
 
 def test_engine_blocks_ungrounded_output():

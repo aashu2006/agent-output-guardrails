@@ -128,7 +128,7 @@ def test_clean_fenced_json_with_prose_ships_extracted_json_only():
     d = GuardrailEngine(Person, config=PolicyConfig(enabled=["schema", "pii"])).validate(candidate)
 
     assert d.action == Action.ALLOW
-    assert d.output == '{"name": "Ravi"}'
+    assert d.output == '{"name":"Ravi"}'  # model_dump_json, prose dropped
 
 
 class Phone(BaseModel):

@@ -17,7 +17,7 @@ import keyword
 import re
 from typing import Any, Literal, Optional, get_args, get_origin
 
-from pydantic import BaseModel, create_model
+from pydantic import BaseModel, ConfigDict, create_model
 
 MAX_FIELDS = 50
 MAX_DEPTH = 5
@@ -67,7 +67,8 @@ class _Builder:
         self.models += 1
         name = "Model" if not path else "Model_" + re.sub(r"\W", "_", path)
         try:
-            return create_model(name, **fields)
+            # NaN / Infinity are rejected in float fields
+            return create_model(name, __config__=ConfigDict(allow_inf_nan=False), **fields)
         except Exception as e:  # pydantic refuses something we did not anticipate
             raise SchemaSpecError(f"cannot build model at {path or 'root'}: {type(e).__name__}") from None
 

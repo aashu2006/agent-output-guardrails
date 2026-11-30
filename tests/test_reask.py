@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from pydantic import BaseModel
 from guardrails.engine import GuardrailEngine
@@ -63,7 +65,7 @@ def test_engine_run_reasks_and_succeeds_on_schema_error():
     decision = engine.run("Provide user details for Alice.")
 
     assert decision.action == Action.ALLOW
-    assert decision.output == fixed_response
+    assert json.loads(decision.output) == json.loads(fixed_response)
     assert provider.call_count == 2
     # Verify feedback was in the second prompt
     assert "[VALIDATION FEEDBACK]" in provider.history[1]
@@ -97,7 +99,7 @@ def test_engine_run_reasks_and_succeeds_on_groundedness_error():
     decision = engine.run("Extract Alice's details.", source=source)
 
     assert decision.action == Action.ALLOW
-    assert decision.output == grounded
+    assert json.loads(decision.output) == json.loads(grounded)
     assert provider.call_count == 2
     assert "[REFERENCE CONTEXT]" in provider.history[1]
 

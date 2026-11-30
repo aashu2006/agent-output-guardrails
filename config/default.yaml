@@ -1,0 +1,29 @@
+# Default GuardrailEngine settings. Identical to the PolicyConfig code defaults, so loading
+# this file changes nothing. Any key left out keeps its code default; unknown keys are an error.
+#
+#   engine = GuardrailEngine.from_yaml("config/default.yaml", schema=MySchema)
+
+# Checks to run. Schema always runs in JSON mode (when a schema is given).
+# Options: schema, pii, toxicity, groundedness
+enabled: [schema, pii]
+
+# Not wired into PIIScanner yet: every category is always scanned.
+pii_categories: [email, phone, aadhaar, pan, card, ip]
+
+# Toxicity: block when the max toxic-sublabel probability is >= this.
+toxicity_threshold: 0.8
+
+# Groundedness: NLI entailment needed per claim, and the cosine floor below which a claim
+# is rejected without NLI.
+groundedness_threshold: 0.7
+groundedness_t_low: 0.35
+
+# Groundedness enabled but no source given: "block" fails closed, "skip" passes.
+# (Free-text mode always skips groundedness when there is no source.)
+groundedness_on_missing_source: block
+
+# Re-ask budget: at most max_retries + 1 provider calls per run().
+max_retries: 2
+
+# One JSON line per decision on the "guardrails.decisions" logger (INFO). Off by default.
+log_decisions: false

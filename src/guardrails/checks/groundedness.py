@@ -9,6 +9,10 @@ DEFAULT_T_LOW = 0.35      # Below this: skip NLI, mark ungrounded with score 0.0
 DEFAULT_T_GROUND = 0.70   # NLI entailment prob >= T_ground for claim to pass
 DEFAULT_CHUNK_SIZE = 200  # Words/tokens per source chunk
 DEFAULT_CHUNK_OVERLAP = 40
+# NLI premise = a window of this many consecutive source sentences (stride 1). The xsmall NLI
+# model reads 1-2 sentence premises well but calls almost anything "neutral" against a
+# 3+ sentence premise; 2 (not 1) keeps pronouns like "It ..." next to what they refer to.
+DEFAULT_WINDOW_SENTENCES = 2
 MIN_CLAIM_WORDS = 4       # Skip fragments < 4 words
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
@@ -154,6 +158,26 @@ def _chunk_text(text: str, chunk_size: int = DEFAULT_CHUNK_SIZE, overlap: int = 
     return chunks
 
 
+def _sentence_windows(text: str, window: int, max_words: int = DEFAULT_CHUNK_SIZE) -> list[str]:
+    """Overlapping windows of `window` consecutive sentences (stride 1). A window longer than
+    max_words (text without sentence breaks) is cut into word chunks so nothing is truncated."""
+    sentences = _split_sentences(text)
+    if not sentences:
+        return []
+    if len(sentences) <= window:
+        groups = [sentences]
+    else:
+        groups = [sentences[i:i + window] for i in range(len(sentences) - window + 1)]
+    windows: list[str] = []
+    for g in groups:
+        joined = " ".join(g)
+        if len(joined.split()) > max_words:
+            windows.extend(_chunk_text(joined))
+        else:
+            windows.append(joined)
+    return windows
+
+
 class GroundednessChecker(Guardrail):
     name = "groundedness"
 
@@ -169,6 +193,7 @@ class GroundednessChecker(Guardrail):
         on_missing_source: Literal["block", "skip"] = "block",
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
         nli_model: str = DEFAULT_NLI_MODEL,
+        window_sentences: int | None = DEFAULT_WINDOW_SENTENCES,
     ):
         """
         Groundedness checker adhering to the 'Cosine only rejects, NLI decides' architecture.
@@ -180,6 +205,8 @@ class GroundednessChecker(Guardrail):
         - embedder: Optional batched (claims, chunks) -> similarity-matrix callable.
         - nli_classifier: Optional batched [(premise, hypothesis)] -> entailment-probs callable.
         - on_missing_source: "block" (default) fails closed when no source is given; "skip" passes.
+        - window_sentences: source is split into windows of this many sentences for ranking and
+          NLI (default 2). None = the old 200-word chunks with 40 words of overlap.
         """
         if on_missing_source not in ("block", "skip"):
             raise ValueError("on_missing_source must be 'block' or 'skip'")
@@ -191,6 +218,7 @@ class GroundednessChecker(Guardrail):
         self.on_missing_source = on_missing_source
         self.embedding_model = embedding_model
         self.nli_model = nli_model
+        self.window_sentences = None if window_sentences is None else max(1, window_sentences)
         self._embedder = embedder
         self._nli_classifier = nli_classifier
 
@@ -337,7 +365,10 @@ class GroundednessChecker(Guardrail):
             )
 
         # Step 3: Chunk source; rank across ALL chunks unless an explicit cap is configured
-        chunks = _chunk_text(source_str, chunk_size=DEFAULT_CHUNK_SIZE, overlap=DEFAULT_CHUNK_OVERLAP)
+        if self.window_sentences is None:
+            chunks = _chunk_text(source_str, chunk_size=DEFAULT_CHUNK_SIZE, overlap=DEFAULT_CHUNK_OVERLAP)
+        else:
+            chunks = _sentence_windows(source_str, self.window_sentences)
         total_chunks = len(chunks)
         truncated = False
         if self.max_source_chunks is not None and total_chunks > self.max_source_chunks:

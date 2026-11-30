@@ -1,8 +1,11 @@
+import json
+import logging
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from guardrails.aggregator import AggregatedResults
 from guardrails.checks.groundedness import GroundednessChecker
@@ -14,6 +17,34 @@ from guardrails.policy import Action, Decision, PolicyEngine
 from guardrails.providers import LLMProvider
 from guardrails.reask import ReaskEngine
 from guardrails.results import GuardrailResult
+
+# One JSON line per decision when PolicyConfig.log_decisions is True. Built only from the
+# decision's whitelisted metadata (check names, pass/error flags, counts) and timings:
+# never the candidate, prompt, source, reason strings or PII values.
+decision_log = logging.getLogger("guardrails.decisions")
+
+_FAIL_CODES = {"schema": "schema_invalid", "toxicity": "toxic", "groundedness": "ungrounded"}
+
+
+def _reason_codes(decision: Decision) -> list[str]:
+    """Stable machine codes for a decision (no free text, so nothing raw can leak)."""
+    codes: list[str] = []
+    for name, summary in decision.metadata.get("checks", {}).items():
+        counts = summary.get("counts", {})
+        if summary.get("error"):
+            codes.append(f"{name}_error")
+        elif not summary.get("passed"):
+            if name == "groundedness" and counts.get("missing_source"):
+                codes.append("missing_source")
+            else:
+                codes.append(_FAIL_CODES.get(name, f"{name}_failed"))
+        elif name == "groundedness" and counts.get("missing_source"):
+            codes.append("groundedness_skipped_no_source")
+    if decision.action == Action.MODIFY:
+        codes.append("pii_redacted")
+    if decision.metadata.get("provider_error"):
+        codes.append("provider_error")
+    return codes or ["all_passed"]
 
 
 class GuardrailEngine:
@@ -49,16 +80,54 @@ class GuardrailEngine:
         )
         self.policy = PolicyEngine()
 
+    @classmethod
+    def from_yaml(cls, path: str, schema: type[BaseModel] | None = None, **kwargs: Any) -> "GuardrailEngine":
+        """Builds an engine with settings from a YAML file (see config/default.yaml)."""
+        return cls(schema=schema, config=PolicyConfig.from_yaml(path), **kwargs)
+
+    def _log_decision(self, decision: Decision, request_id: str | None, attempt: int) -> None:
+        if not self.config.log_decisions or not decision_log.isEnabledFor(logging.INFO):
+            return
+        checks = decision.metadata.get("checks", {})
+        record = {
+            "event": "guardrail_decision",
+            "request_id": request_id or uuid.uuid4().hex,
+            "mode": "text" if self.free_text else "json",
+            "attempt": attempt,
+            "decision": decision.action.value,
+            "failed_checks": [n for n, c in checks.items() if not c.get("passed") or c.get("error")],
+            "reason_codes": _reason_codes(decision),
+            "timings_ms": {k: round(v * 1000.0, 3) for k, v in decision.timings.items()},
+        }
+        if "incident_id" in decision.metadata:
+            record["incident_id"] = decision.metadata["incident_id"]
+        decision_log.info(json.dumps(record), extra={"guardrail_decision": record})
+
     def validate(
         self,
         candidate: str,
         context: dict | None = None,
         source: str | None = None,
         retries_left: int = 0,
+        *,
+        request_id: str | None = None,
+        attempt: int = 0,
     ) -> Decision:
+        """Validates one candidate. request_id / attempt only label the decision log line."""
         if self.schema_check is None:
-            return self._validate_text(candidate, context, source, retries_left)
+            decision = self._validate_text(candidate, context, source, retries_left)
+        else:
+            decision = self._validate_json(candidate, context, source, retries_left)
+        self._log_decision(decision, request_id, attempt)
+        return decision
 
+    def _validate_json(
+        self,
+        candidate: str,
+        context: dict | None,
+        source: str | None,
+        retries_left: int,
+    ) -> Decision:
         timings: dict[str, float] = {}
         t0 = time.perf_counter()
 
@@ -68,14 +137,16 @@ class GuardrailEngine:
         timings["schema"] = time.perf_counter() - t
         results = [schema_result]
 
-        # What ships on ALLOW/MODIFY: the JSON itself. If the schema gate had to pull it out of a
-        # code fence, ship the extracted JSON and never the raw candidate (prose is dropped).
+        # What ships on ALLOW: the validated model's JSON (model_dump_json), never the raw
+        # candidate, so undeclared fields and prose around a code fence never reach the user.
         output_text = candidate
         outside_text = None
-        if schema_result.passed and schema_result.metadata.get("fence_stripped"):
-            extracted = extract_fenced_json(candidate)
-            if extracted is not None:
-                output_text, outside_text = extracted[0], (extracted[1] or None)
+        if schema_result.passed:
+            output_text = schema_result.metadata["validated_json"]
+            if schema_result.metadata.get("fence_stripped"):
+                extracted = extract_fenced_json(candidate)
+                if extracted is not None:
+                    outside_text = extracted[1] or None
 
         # stage 2: remaining checks in parallel on the same immutable candidate
         parallel_checks = []
@@ -117,6 +188,19 @@ class GuardrailEngine:
         decision = self.policy.decide(
             AggregatedResults(results=results), output_text, retries_left=retries_left
         )
+        if decision.action == Action.MODIFY:
+            # redacted declared fields -> back through the schema -> model_dump_json, same shape
+            # as ALLOW. If redaction broke a field constraint, fail closed.
+            try:
+                decision.output = self.schema_check.schema.model_validate_json(
+                    decision.output
+                ).model_dump_json()
+            except (ValidationError, ValueError):
+                decision = Decision(
+                    action=Action.BLOCK,
+                    reason="PII redaction made the output invalid for the schema",
+                    metadata=decision.metadata,
+                )
         timings["policy"] = time.perf_counter() - t
         timings["total"] = time.perf_counter() - t0
         decision.timings = timings
@@ -180,27 +264,35 @@ class GuardrailEngine:
         prompt: str,
         context: dict | None = None,
         source: str | None = None,
+        request_id: str | None = None,
         **kwargs: Any,
     ) -> Decision:
-        """Full Phase 2 closed loop: Provider call -> Validate -> Reask loop -> Final Decision."""
+        """Full Phase 2 closed loop: Provider call -> Validate -> Reask loop -> Final Decision.
+        request_id labels every decision log line of this run (a random id when not given)."""
         if self.provider is None:
             raise ValueError(
                 "GuardrailEngine.run() requires an LLMProvider. Pass provider=... to __init__."
             )
 
         t_run_start = time.perf_counter()
+        request_id = request_id or uuid.uuid4().hex
         reask_engine = ReaskEngine(
             provider=self.provider, max_retries=self.config.max_retries
         )
 
         def _provider_failure(exc: Exception) -> Decision:
             # provider crash -> fail closed, never escape run()
-            return Decision(
+            decision = Decision(
                 action=Action.BLOCK,
                 reason=f"internal error in provider: {type(exc).__name__}",
                 metadata={"attempts": reask_engine.attempts},
                 timings={"total_run": time.perf_counter() - t_run_start},
             )
+            if self.config.log_decisions:
+                logged = decision.model_copy(deep=True)
+                logged.metadata["provider_error"] = True
+                self._log_decision(logged, request_id, reask_engine.attempts)
+            return decision
 
         # 1. Initial generation
         try:
@@ -215,6 +307,8 @@ class GuardrailEngine:
                 context=context,
                 source=source,
                 retries_left=reask_engine.retries_left,
+                request_id=request_id,
+                attempt=reask_engine.attempts,
             )
 
             # Check if re-ask should trigger

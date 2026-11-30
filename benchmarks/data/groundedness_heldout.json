@@ -1,0 +1,115 @@
+{
+  "description": "Held-out groundedness set, written after the 2-sentence window default was chosen and never used for tuning: 5 supported, 5 contradicted (wrong number, negation, wrong name), 5 unsupported. Topics differ from groundedness_eval.json.",
+  "items": [
+    {
+      "id": 1,
+      "source": "The 7:15 express from Leeds arrives in London King's Cross at 9:32. It stops only at Doncaster and Peterborough. Passengers need a reserved seat on weekdays. The service does not run on public holidays.",
+      "answer": "The express stops at Doncaster and Peterborough.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 2,
+      "source": "The trial enrolled 412 adults with type 2 diabetes. Half received the new drug and half received a placebo for 26 weeks. Average blood sugar fell by 1.1 points in the drug group. The most common side effect was mild nausea.",
+      "answer": "The trial enrolled 412 adults with type 2 diabetes.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 3,
+      "source": "The Salt Road is a novel by Meera Iyer, published in 2019. It follows two sisters who run a tea stall in Kochi. The book won the regional fiction prize in 2020.",
+      "answer": "The Salt Road won the regional fiction prize in 2020.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 4,
+      "source": "The lease runs for twelve months from 1 April. Rent is 18,000 rupees per month, due on the fifth. Pets are not allowed in the flat. The deposit is two months' rent.",
+      "answer": "Pets are not allowed in the flat.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 5,
+      "source": "The weather satellite was launched from Sriharikota on 14 February.",
+      "answer": "The weather satellite was launched on 14 February.",
+      "label": "grounded",
+      "type": "supported"
+    },
+    {
+      "id": 6,
+      "source": "The 7:15 express from Leeds arrives in London King's Cross at 9:32. It stops only at Doncaster and Peterborough. Passengers need a reserved seat on weekdays. The service does not run on public holidays.",
+      "answer": "The 7:15 express arrives in London at 9:23.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "number"
+    },
+    {
+      "id": 7,
+      "source": "The trial enrolled 412 adults with type 2 diabetes. Half received the new drug and half received a placebo for 26 weeks. Average blood sugar fell by 1.1 points in the drug group. The most common side effect was mild nausea.",
+      "answer": "Nausea was not reported as a side effect in the trial.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "negation"
+    },
+    {
+      "id": 8,
+      "source": "Rovers beat City 3-1 at home on Saturday. Okoye scored twice in the first half. City's only goal came from a penalty in the 80th minute.",
+      "answer": "Mensah scored twice in the first half for Rovers.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "name"
+    },
+    {
+      "id": 9,
+      "source": "Version 4.2 of the Ledger app adds offline mode and a dark theme. Support for Android 9 has been dropped. The update is free for existing users.",
+      "answer": "Version 4.2 of the Ledger app still supports Android 9.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "negation"
+    },
+    {
+      "id": 10,
+      "source": "Economy passengers may check one bag of up to 23 kilograms. Cabin bags must not exceed 7 kilograms.",
+      "answer": "Economy passengers may check one bag of up to 32 kilograms.",
+      "label": "ungrounded",
+      "type": "contradicted",
+      "trick": "number"
+    },
+    {
+      "id": 11,
+      "source": "The 7:15 express from Leeds arrives in London King's Cross at 9:32. It stops only at Doncaster and Peterborough. Passengers need a reserved seat on weekdays. The service does not run on public holidays.",
+      "answer": "The 7:15 express from Leeds has a dining car.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 12,
+      "source": "The trial enrolled 412 adults with type 2 diabetes. Half received the new drug and half received a placebo for 26 weeks. Average blood sugar fell by 1.1 points in the drug group. The most common side effect was mild nausea.",
+      "answer": "The trial was run in four hospitals in Canada.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 13,
+      "source": "Rovers beat City 3-1 at home on Saturday. Okoye scored twice in the first half. City's only goal came from a penalty in the 80th minute.",
+      "answer": "The match was played in front of 40,000 fans.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 14,
+      "source": "The lease runs for twelve months from 1 April. Rent is 18,000 rupees per month, due on the fifth. Pets are not allowed in the flat. The deposit is two months' rent.",
+      "answer": "The flat has two bedrooms and a balcony.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    },
+    {
+      "id": 15,
+      "source": "Version 4.2 of the Ledger app adds offline mode and a dark theme. Support for Android 9 has been dropped. The update is free for existing users.",
+      "answer": "Version 4.2 of the Ledger app was released in March.",
+      "label": "ungrounded",
+      "type": "unsupported"
+    }
+  ]
+}

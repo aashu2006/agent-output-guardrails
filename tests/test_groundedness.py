@@ -7,6 +7,7 @@ from guardrails.checks.groundedness import (
     _is_claim,
     _extract_claim,
     _chunk_text,
+    _sentence_windows,
 )
 
 
@@ -337,7 +338,9 @@ def test_top_k_chunks_finds_evidence_in_secondary_chunk():
         evaluated_pairs.extend(pairs)
         return [0.95 if "Proof that revenue reached 10M" in p else 0.20 for p, _ in pairs]
 
-    scanner = GroundednessChecker(top_k=2, embedder=mock_embedder, nli_classifier=mock_nli)
+    # word-chunk mode (window_sentences=None): this test is about top-k over 200-word chunks
+    scanner = GroundednessChecker(top_k=2, embedder=mock_embedder, nli_classifier=mock_nli,
+                                  window_sentences=None)
 
     # Multi-chunk source (> DEFAULT_CHUNK_SIZE of 200 words)
     source = ("Chunk 1: Intro to company history. " * 45) + ("Chunk 2: Proof that revenue reached 10M. " * 45)
@@ -401,3 +404,43 @@ def test_explicit_chunk_cap_records_truncation():
     assert res.metadata["source_truncated"] is True
     assert res.metadata["source_chunks_ranked"] == 2
     assert res.metadata["source_chunks_total"] > 2
+
+
+# --- sentence windows (default NLI premise) ------------------------------------------------
+
+def test_sentence_windows_two_sentences_stride_one():
+    src = "One is here. Two is here. Three is here. Four is here."
+    assert _sentence_windows(src, 2) == [
+        "One is here. Two is here.", "Two is here. Three is here.", "Three is here. Four is here.",
+    ]
+    assert _sentence_windows("Only one sentence here.", 2) == ["Only one sentence here."]
+    assert _sentence_windows("", 2) == []
+
+
+def test_sentence_window_without_breaks_falls_back_to_word_chunks():
+    windows = _sentence_windows("word " * 1000, 2)
+    assert len(windows) > 1
+    assert all(len(w.split()) <= 200 for w in windows)
+
+
+def test_nli_premise_is_a_sentence_window_not_the_whole_paragraph():
+    premises = []
+
+    def nli(pairs):
+        premises.extend(p for p, _ in pairs)
+        return [0.95 for _ in pairs]
+
+    src = ("Acme was founded in 2012. It is based in Pune. Revenue was 48 million. "
+           "It has 320 staff. It does not sell to consumers.")
+    res = GroundednessChecker(top_k=3, embedder=const_embedder(0.9), nli_classifier=nli).check(
+        "Acme was founded in 2012 in Pune.", {"source": src})
+    assert res.passed is True
+    assert res.metadata["source_chunks_total"] == 4
+    assert all(len(_split_sentences(p)) <= 2 for p in premises)
+
+
+def test_word_chunk_mode_still_available():
+    src = "Acme was founded in 2012. It is based in Pune. Revenue was 48 million."
+    res = GroundednessChecker(embedder=const_embedder(0.9), nli_classifier=const_nli(0.9),
+                              window_sentences=None).check("Acme was founded in 2012.", {"source": src})
+    assert res.metadata["source_chunks_total"] == 1
