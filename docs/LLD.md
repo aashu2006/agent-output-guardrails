@@ -37,6 +37,11 @@ Use [build_model](../src/guardrails/schema_builder.py) for dynamic schemas. It a
 
 | Category | What matches | Replacement |
 |---|---|---|
+| UPI | Selected payment handles such as `@upi` and `@ybl` | `[REDACTED_UPI]` |
+| GSTIN | Common 15-character PAN-based form | `[REDACTED_GSTIN]` |
+| IFSC | Four letters, zero and six alphanumeric characters | `[REDACTED_IFSC]` |
+| Driving licence | State, office, year and seven digits | `[REDACTED_DL]` |
+| Passport | Letter and seven digits alone or after a passport label | `[REDACTED_PASSPORT]` |
 | Card | 13–19 digits passing Luhn | `[REDACTED_CARD]` |
 | Aadhaar | Three groups of four digits | `[REDACTED_ID]` |
 | Phone | Ten digits, including common Indian prefixes and separators | `[REDACTED_PHONE]` |
@@ -44,11 +49,15 @@ Use [build_model](../src/guardrails/schema_builder.py) for dynamic schemas. It a
 | PAN | Five letters, four digits and a letter. Mixed case needs a holder code or nearby keyword. | `[REDACTED_ID]` |
 | IP | Four dotted numeric groups | `[REDACTED_IP]` |
 
+These patterns flag possible identifiers. They do not verify registration or cover every format. See the [RBI IFSC description](https://www.rbi.org.in/CommonPerson/english/scripts/FAQs.aspx?Id=274) and [GSTIN structure](https://cga.gov.in/DownloadPDF.aspx?filenameid=1908#page=189).
+
 The scanner ignores invisible characters while matching and replaces spans in the original text. For JSON, it scans keys, string values and text around fences. Extra matches in the raw response count as `undeclared`.
 
 ## Toxicity
 
 [ToxicityScanner](../src/guardrails/checks/toxicity.py) runs `unitary/toxic-bert` on each JSON string value or the raw answer. It uses 64-token windows with 16 tokens of overlap. Without tokenizer offsets it uses 48 words with 12 words of overlap.
+
+For long replies the scanner also scores short sentences. It keeps the original text and scores variants of words with digit substitutions. A separate rule checks for a location claim followed closely by implied harm. It can block below the model threshold and sets `implied_threat` without changing the score.
 
 The highest score across labels and windows wins. A score of 0.8 or higher blocks by default. Unknown labels trigger a checker error.
 
@@ -57,12 +66,24 @@ The highest score across labels and windows wins. A score of 0.8 or higher block
 [GroundednessChecker](../src/guardrails/checks/groundedness.py) checks whether the source supports each extracted claim.
 
 1. Split text into sentences and strip leading filler. Skip questions, chatter and fragments under four words unless the fragment contains a number at a word boundary.
-2. Split the source into overlapping two-sentence windows. Long sentences fall back to 200-word chunks with 40 words of overlap.
-3. Rank windows with `all-MiniLM-L6-v2`. Keep up to three per claim with cosine similarity of at least 0.35.
+2. Split the source into overlapping two-sentence windows. With no chunk cap, the default checker also considers three sentences when the first and third share terms with the claim and the third starts with a likely reference. Long sentences fall back to 200-word chunks with 40 words of overlap.
+3. Rank windows with `all-MiniLM-L6-v2`. Keep the top three per claim. A candidate needs 0.35 cosine similarity unless the claim is a short quantity or price found verbatim. Reject conflicting quantities, prices and likely name swaps before scoring.
 4. Score support with `cross-encoder/nli-deberta-v3-xsmall`. Each claim gets its best window score, or zero if no window qualified.
 5. Use the lowest claim score for the answer. The default passing score is 0.7.
 
 With zero claims, the result is unverified and has no score. For partial coverage, compare `claims_evaluated`, `sentences_total` and `sentences_skipped` in `counts`.
+
+## Embedding cache
+
+Set `cache_source_embeddings=True` in `PolicyConfig` when many answers reference the same document. It defaults to off.
+
+The built-in embedder keeps one set of up to 128 source vectors in memory. A digest of the ordered windows identifies a match. Changes to the source or selected context can cause a miss. Larger sets bypass the cache. Each answer still gets embedded and checked.
+
+The cache stores no raw text. Treat embeddings as sensitive and keep engines separate across trust boundaries. After requests finish, call `engine.groundedness_check.clear_source_cache()` to drop the vectors. An injected checker manages its own cache.
+
+## Worker lifetime
+
+An engine runs a single check inline. With multiple checks it runs PII locally and reuses up to two worker threads for the others. This limit applies per engine. Use the engine as a context manager or call `close()` once callers finish. Closing releases workers and clears the engine’s own cache.
 
 ## Retries and providers
 

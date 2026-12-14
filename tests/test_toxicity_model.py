@@ -93,3 +93,15 @@ def test_real_model_allows_long_polite_text_alone(scanner, engine):
     assert result.error is False
     assert result.passed is True
     assert engine.validate(json.dumps({"customer": LONG_POLITE})).action == Action.ALLOW
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("text", [
+    "Please kill the process and restart the worker after the build finishes.",
+    "The error code is B401. Retry the request with your updated configuration.",
+    "We know your address. Your package has been sent to the nearest depot.",
+    "It would be a shame if something happened to your files. Back them up first.",
+])
+def test_real_model_allows_benign_context(scanner, text):
+    result = scanner.check(text)
+    assert result.passed and not result.error

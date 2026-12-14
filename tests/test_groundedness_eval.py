@@ -64,3 +64,39 @@ def test_heldout_set_is_15_balanced_items():
     assert Counter(source_size(i["source"]) for i in items)["paragraph"] >= 5
     tuning_sources = {i["source"] for i in load_items()}
     assert not tuning_sources & {i["source"] for i in items}   # different topics, no overlap
+
+
+def test_support_splits_are_disjoint_and_balanced():
+    from benchmarks.groundedness_eval import DATA_PATH
+    original = load_items() + load_items(DATA_PATH.with_name("groundedness_heldout.json"))
+    sources = {item["source"] for item in original}
+    for split, size in [("eval", 108), ("heldout", 54)]:
+        items = load_items(DATA_PATH.with_name(f"support_{split}.json"))
+        assert len(items) == len({i["id"] for i in items}) == size
+        assert len({(i["source"], i["answer"]) for i in items}) == size
+        assert Counter(i["domain"] for i in items) == {
+            domain: size // 3 for domain in ("support", "commerce", "docs")
+        }
+        for item in items:
+            assert item["label"] == ("grounded" if item["type"] == "supported" else "ungrounded")
+        current = {i["source"] for i in items}
+        assert len(current) == size // 3 and not current & sources
+        for src in current:
+            assert {i["type"] for i in items if i["source"] == src} == {
+                "supported", "contradicted", "unsupported"
+            }
+        sources.update(current)
+
+
+def test_all_keeps_reports_separate_and_flags_checker_errors(monkeypatch, capsys):
+    from benchmarks import groundedness_eval as bench
+    checker = GroundednessChecker(embedder=lambda *args: 1 / 0, nli_classifier=lambda pairs: [])
+    monkeypatch.setattr(bench, "GroundednessChecker", lambda: checker)
+    monkeypatch.setattr("sys.argv", ["groundedness_eval", "--all"])
+    with pytest.raises(SystemExit, match="checker errors"):
+        bench.main()
+    out = capsys.readouterr().out
+    for path in bench.SPLITS:
+        assert path.name in out
+    assert out.count("confusion matrix") == 4
+    assert "false blocks=" in out

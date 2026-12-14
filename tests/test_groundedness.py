@@ -444,3 +444,37 @@ def test_word_chunk_mode_still_available():
     res = GroundednessChecker(embedder=const_embedder(0.9), nli_classifier=const_nli(0.9),
                               window_sentences=None).check("Acme was founded in 2012.", {"source": src})
     assert res.metadata["source_chunks_total"] == 1
+
+
+@pytest.mark.parametrize("source,answer", [
+    ("Nora opened the service request.", "Nina opened the service request."),
+    ("Returns take 15 days.", "Returns take 5 days."),
+    ("The total is ₹1,200.", "The total is ₹1,300."),
+])
+def test_changed_detail_cannot_pass_on_shared_wording(source, answer):
+    scanner = GroundednessChecker(embedder=const_embedder(0.99), nli_classifier=const_nli(0.99))
+    result = scanner.check(answer, {"source": source})
+    assert not result.error and not result.passed
+    assert result.metadata["details"][0]["action"] == "conflicting_detail"
+
+
+def test_equivalent_numbers_and_existing_subject_are_not_conflicts():
+    scanner = GroundednessChecker(embedder=const_embedder(0.9), nli_classifier=const_nli(0.95))
+    result = scanner.check("Nora worked for 7 days.", {"source": "Nora worked for 7.0 days."})
+    assert result.passed
+
+
+def test_short_literal_still_needs_entailment():
+    seen = []
+    scanner = GroundednessChecker(embedder=const_embedder(0.1),
+                                  nli_classifier=lambda pairs: seen.extend(pairs) or [0.05])
+    result = scanner.check("8 hours.", {"source": "The battery does not last 8 hours."})
+    assert seen and not result.passed and not result.error
+
+
+def test_context_window_keeps_adjacent_evidence():
+    source = "The shuttle serves campus. It has twelve seats. It departs at noon."
+    scanner = GroundednessChecker(embedder=const_embedder(0.9),
+                                  nli_classifier=lambda pairs: [0.95 if p == source else 0.1 for p, _ in pairs])
+    result = scanner.check("The shuttle departs at noon.", {"source": source})
+    assert result.passed and result.metadata["source_chunks_total"] == 3

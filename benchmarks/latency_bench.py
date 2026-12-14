@@ -11,6 +11,7 @@ import argparse
 import importlib.util
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from pydantic import BaseModel
@@ -18,9 +19,7 @@ from pydantic import BaseModel
 from guardrails.checks.groundedness import (
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_NLI_MODEL,
-    GroundednessChecker,
 )
-from guardrails.checks.toxicity import ToxicityScanner
 from guardrails.config import PolicyConfig
 from guardrails.engine import GuardrailEngine
 
@@ -83,6 +82,7 @@ def stage_available(stage: str) -> tuple[bool, str]:
 
 def build_engine(
     stages: tuple[str, ...] = ("pii", "toxicity", "groundedness"),
+    *, cache_source_embeddings: bool = False,
 ) -> tuple[GuardrailEngine, list[str], dict[str, str]]:
     """Returns (engine, enabled_stages, skipped_stages{stage: reason})."""
     enabled: list[str] = []
@@ -95,15 +95,8 @@ def build_engine(
                 continue
         enabled.append(stage)
 
-    config = PolicyConfig(enabled=["schema", *enabled])
-    engine = GuardrailEngine(
-        schema=BenchmarkSchema,
-        config=config,
-        toxicity_scanner=ToxicityScanner(threshold=config.toxicity_threshold),
-        groundedness_checker=GroundednessChecker(
-            t_low=config.groundedness_t_low, t_ground=config.groundedness_threshold
-        ),
-    )
+    config = PolicyConfig(enabled=["schema", *enabled], cache_source_embeddings=cache_source_embeddings)
+    engine = GuardrailEngine(schema=BenchmarkSchema, config=config)
     return engine, enabled, skipped
 
 
@@ -123,8 +116,11 @@ def run_latency_benchmark(
     num_requests: int = 100,
     p95_threshold_ms: float = 200.0,
     source: str | None = None,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Runs synthetic requests through the engine and calculates latency statistics."""
+    if num_requests < 1 or workers < 1:
+        raise ValueError("requests and workers must be positive")
     inputs = payloads or SYNTHETIC_PAYLOADS
     if source is None and "groundedness" in engine.config.enabled:
         source = BENCH_SOURCE
@@ -132,20 +128,32 @@ def run_latency_benchmark(
     latencies_ms: list[float] = []
     stage_ms: dict[str, list[float]] = {stage: [] for stage in STAGES}
 
-    # Warmup: every payload once (loads lazy ML models outside the measured loop)
-    for payload in inputs:
-        engine.validate(payload, source=source)
-
-    for i in range(num_requests):
-        payload = inputs[i % len(inputs)]
+    def measure(payload: str) -> tuple[float, dict[str, float]]:
         t0 = time.perf_counter()
         decision = engine.validate(payload, source=source)
+        elapsed = (time.perf_counter() - t0) * 1000.0
         if any(c["error"] for c in decision.metadata["checks"].values()):
             raise RuntimeError("A check failed during the benchmark")
-        latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+        return elapsed, decision.timings
+
+    # Keep lazy loading and the first pass over all payloads out of warm percentiles.
+    first_ms, _ = measure(inputs[0])
+    for payload in inputs[1:]:
+        measure(payload)
+
+    requests = (inputs[i % len(inputs)] for i in range(num_requests))
+    start = time.perf_counter()
+    if workers == 1:
+        samples = list(map(measure, requests))
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            samples = list(pool.map(measure, requests))
+    wall = time.perf_counter() - start
+    for latency, timings in samples:
+        latencies_ms.append(latency)
         for stage in STAGES:
-            if stage in decision.timings:
-                stage_ms[stage].append(decision.timings[stage] * 1000.0)
+            if stage in timings:
+                stage_ms[stage].append(timings[stage] * 1000.0)
 
     latencies_sorted = sorted(latencies_ms)
     p95 = percentile(latencies_sorted, 0.95)
@@ -161,6 +169,11 @@ def run_latency_benchmark(
 
     return {
         "num_requests": num_requests,
+        "first_ms": first_ms,
+        "workers": workers,
+        "requests_per_second": num_requests / wall,
+        "source_chars": len(source or ""),
+        "cache_source_embeddings": engine.config.cache_source_embeddings,
         "enabled_checks": [c for c in engine.config.enabled if c != "schema"],
         "mean_ms": statistics.mean(latencies_sorted),
         "p50_ms": percentile(latencies_sorted, 0.50),
@@ -183,6 +196,9 @@ def print_benchmark_report(stats: dict[str, Any], skipped: dict[str, str] | None
     print("=" * 65)
     print(f"Requests Evaluated: {stats['num_requests']}")
     print(f"Checks Enabled    : schema, {', '.join(stats['enabled_checks']) or '(none)'}")
+    print(f"First call (ms)   : {stats['first_ms']:.2f} (excluded)")
+    print(f"Concurrent callers: {stats['workers']}   Throughput: {stats['requests_per_second']:.1f} req/s")
+    print(f"Source characters : {stats['source_chars']}   Embedding cache: {stats['cache_source_embeddings']}")
     for stage, why in (skipped or {}).items():
         print(f"Skipped Stage     : {stage} -> {why}")
     print(f"p95 Latency Target: {stats['target_p95_ms']:.2f} ms")
@@ -213,24 +229,34 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="GuardrailEngine Latency Benchmark Harness")
     parser.add_argument("--requests", type=int, default=100, help="Number of synthetic requests (default: 100)")
     parser.add_argument("--target-p95", type=float, default=200.0, help="Target p95 latency threshold in ms (default: 200.0)")
+    parser.add_argument("--workers", type=int, default=1, help="Concurrent callers sharing one engine")
+    parser.add_argument("--long-source", action="store_true", help="Append 40 reference sentences")
+    parser.add_argument("--cache-source", action="store_true", help="Reuse embeddings for the repeated source")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--core-only", action="store_true", help="Run schema and PII without ML dependencies")
     mode.add_argument("--require-all", action="store_true", help="Fail if either ML stage is unavailable")
     args = parser.parse_args()
-    if args.requests < 1:
-        parser.error("--requests must be positive")
+    if args.requests < 1 or args.workers < 1:
+        parser.error("requests and workers must be positive")
+    if args.core_only and (args.cache_source or args.long_source):
+        parser.error("source options require groundedness")
 
-    engine, _, skipped = build_engine(stages=("pii",)) if args.core_only else build_engine()
-    if args.require_all and skipped:
-        parser.error(f"Required stages unavailable: {', '.join(skipped)}")
-    for stage, why in skipped.items():
-        print(f"[benchmark] skipping {stage} stage: {why}")
-
-    stats = run_latency_benchmark(
-        engine=engine,
-        num_requests=args.requests,
-        p95_threshold_ms=args.target_p95,
-    )
+    stages = ("pii",) if args.core_only else ("pii", "toxicity", "groundedness")
+    engine, enabled, skipped = build_engine(stages, cache_source_embeddings=args.cache_source)
+    with engine:
+        if args.require_all and skipped:
+            parser.error(f"Required stages unavailable: {', '.join(skipped)}")
+        if (args.cache_source or args.long_source) and "groundedness" not in enabled:
+            parser.error("source options require groundedness")
+        source = None
+        if args.long_source:
+            source = BENCH_SOURCE + " " + " ".join(
+                f"Customer reference {i} is available in the online portal." for i in range(40)
+            )
+        stats = run_latency_benchmark(
+            engine=engine, num_requests=args.requests, p95_threshold_ms=args.target_p95,
+            workers=args.workers, source=source,
+        )
     print_benchmark_report(stats, skipped)
     if not stats["sla_passed"]:
         raise SystemExit(1)

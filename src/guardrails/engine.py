@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from guardrails.aggregator import AggregatedResults
+from guardrails.base import Guardrail
 from guardrails.checks.groundedness import GroundednessChecker
 from guardrails.checks.pii import PIIScanner, _redact_text
 from guardrails.checks.schema import SchemaValidator, extract_fenced_json
@@ -78,12 +79,44 @@ class GuardrailEngine:
         self.toxicity_check = toxicity_scanner or ToxicityScanner(
             threshold=self.config.toxicity_threshold
         )
+        self._owns_groundedness = groundedness_checker is None
         self.groundedness_check = groundedness_checker or GroundednessChecker(
             t_low=self.config.groundedness_t_low,
+            cache_source_embeddings=self.config.cache_source_embeddings,
             t_ground=self.config.groundedness_threshold,
             on_missing_source=self.config.groundedness_on_missing_source,
         )
         self.policy = PolicyEngine()
+        # Threads are created on first submit. Keep ML concurrency bounded across requests.
+        self._closed = False
+        self._workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="guardrails")
+
+    def close(self) -> None:
+        """Release workers after the last request."""
+        self._closed = True
+        self._workers.shutdown(wait=True)
+        if self.config.cache_source_embeddings and self._owns_groundedness:
+            self.groundedness_check.clear_source_cache()
+
+    def __enter__(self) -> "GuardrailEngine":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _run_checks(
+        self, candidate: str, checks: list[tuple[Guardrail, dict]],
+    ) -> list[GuardrailResult]:
+        if len(checks) == 1:
+            check, ctx = checks[0]
+            return [check.check(candidate, ctx)]
+        # PII is first when enabled. Scan it locally while the ML checks run.
+        inline = checks[0][0] is self.pii_check
+        background = checks[1:] if inline else checks
+        futures = [self._workers.submit(check.check, candidate, ctx) for check, ctx in background]
+        results = [self.pii_check.check(candidate, checks[0][1])] if inline else []
+        results.extend(future.result() for future in futures)
+        return results
 
     @classmethod
     def from_yaml(cls, path: str, schema: type[BaseModel] | None = None, **kwargs: Any) -> "GuardrailEngine":
@@ -119,6 +152,8 @@ class GuardrailEngine:
         attempt: int = 0,
     ) -> Decision:
         """Validates one candidate. request_id / attempt only label the decision log line."""
+        if self._closed:
+            raise RuntimeError("GuardrailEngine is closed")
         if self.schema_check is None:
             decision = self._validate_text(candidate, context, source, retries_left)
         else:
@@ -181,12 +216,7 @@ class GuardrailEngine:
 
         if parallel_checks:
             t = time.perf_counter()
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                futures = [
-                    pool.submit(check.check, candidate, ctx)
-                    for check, ctx in parallel_checks
-                ]
-                results.extend(f.result() for f in futures)
+            results.extend(self._run_checks(candidate, parallel_checks))
             timings["parallel"] = time.perf_counter() - t
 
         # stage 3: aggregate + decide
@@ -247,9 +277,7 @@ class GuardrailEngine:
         results: list[GuardrailResult] = []
         if parallel_checks:
             t = time.perf_counter()
-            with ThreadPoolExecutor(max_workers=3) as pool:
-                futures = [pool.submit(check.check, candidate, ctx) for check, ctx in parallel_checks]
-                results = [f.result() for f in futures]
+            results = self._run_checks(candidate, parallel_checks)
             timings["parallel"] = time.perf_counter() - t
 
         t = time.perf_counter()
@@ -271,6 +299,8 @@ class GuardrailEngine:
     ) -> Decision:
         """Full Phase 2 closed loop: Provider call -> Validate -> Reask loop -> Final Decision.
         request_id labels every decision log line of this run (a random id when not given)."""
+        if self._closed:
+            raise RuntimeError("GuardrailEngine is closed")
         if self.provider is None:
             raise ValueError(
                 "GuardrailEngine.run() requires an LLMProvider. Pass provider=... to __init__."

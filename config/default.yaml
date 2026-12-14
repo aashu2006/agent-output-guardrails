@@ -8,10 +8,13 @@
 enabled: [schema, pii]
 
 # Categories to redact in responses. Retry prompts always scrub all categories.
-pii_categories: [email, phone, aadhaar, pan, card, ip]
+pii_categories: [email, phone, aadhaar, pan, card, ip, upi, gstin, ifsc, passport, driving_licence]
 
-# Toxicity: block when the max toxic-sublabel probability is >= this.
+# Block at this toxicity score. The implied threat rule also blocks independently.
 toxicity_threshold: 0.8
+
+# Opt in for repeated sources. Keeps one set of up to 128 source vectors in memory.
+cache_source_embeddings: false
 
 # Groundedness: NLI entailment needed per claim, and the cosine floor below which a claim
 # is rejected without NLI.

@@ -1,11 +1,14 @@
 import re
+from hashlib import sha256
+from threading import Lock
+from decimal import Decimal
 from collections.abc import Callable
 from typing import Any, Literal
 from guardrails.base import Guardrail
 from guardrails.results import GuardrailResult
 
 # Defaults from system architecture plan
-DEFAULT_T_LOW = 0.35      # Below this: skip NLI, mark ungrounded with score 0.0
+DEFAULT_T_LOW = 0.35      # Cosine floor except for exact short numeric spans
 DEFAULT_T_GROUND = 0.70   # NLI entailment prob >= T_ground for claim to pass
 DEFAULT_CHUNK_SIZE = 200  # Words/tokens per source chunk
 DEFAULT_CHUNK_OVERLAP = 40
@@ -178,6 +181,65 @@ def _sentence_windows(text: str, window: int, max_words: int = DEFAULT_CHUNK_SIZ
     return windows
 
 
+def _context_windows(source: str, claims: list[str]) -> list[str]:
+    """Retain the introduction for references that span three short sentences."""
+    sentences = _split_sentences(source)
+
+    def terms(text: str) -> set[str]:
+        return set(re.findall(r"\b\w{3,}\b", text.lower())) - {
+            "and", "the", "was", "for", "its", "has", "had", "her", "his", "she", "they", "that",
+        }
+
+    claim_terms = [terms(c) for c in claims]
+    windows = []
+    for i in range(2, len(sentences)):
+        if not re.match(r"^(?:it|he|she|they|its|his|her|their|the)\b", sentences[i], re.I):
+            continue
+        first, last = terms(sentences[i - 2]), terms(sentences[i])
+        if not any(words & first and words & last for words in claim_terms):
+            continue
+        context = " ".join(sentences[i - 2:i + 1])
+        if len(context.split()) <= DEFAULT_CHUNK_SIZE:
+            windows.append(context)
+    return windows
+
+
+def _conflicting_detail(premise: str, claim: str) -> bool:
+    """Catch a changed subject or quantity even if NLI overweights shared wording."""
+    # Require a matching predicate with a different capitalized subject.
+    words = re.findall(r"[\w'-]+", claim)
+    if len(words) >= 4 and words[0].istitle() and words[0].lower() not in {
+        "the", "a", "an", "it", "he", "she", "they", "we", "you", "this", "that",
+    }:
+        if not re.search(r"\b" + re.escape(words[0]) + r"\b", premise, re.I):
+            predicate = " ".join(words[1:4]).lower()
+            for sentence in _split_sentences(premise):
+                other = re.findall(r"[\w'-]+", sentence)
+                if len(other) >= 4 and other[0].istitle() and " ".join(other[1:4]).lower() == predicate:
+                    return True
+
+    # Compare numeric literals only when both sides give a value in the same unit.
+    for match in _QUANTITY.finditer(claim):
+        unit = match["unit"].lower().rstrip("s")
+        values = {Decimal(m["number"].replace(",", "")) for m in _QUANTITY.finditer(premise)
+                  if m["unit"].lower().rstrip("s") == unit}
+        if values and Decimal(match["number"].replace(",", "")) not in values:
+            return True
+    for currency, value in _PRICE.findall(claim):
+        amounts = {Decimal(v.replace(",", "")) for sign, v in _PRICE.findall(premise) if sign == currency}
+        if amounts and Decimal(value.replace(",", "")) not in amounts:
+            return True
+    return False
+
+
+_PRICE = re.compile(r"([₹$€£])\s*(\d+(?:,\d+)*(?:\.\d+)?)")
+_QUANTITY = re.compile(
+    r"(?<![\w.])(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\s*"
+    r"(?P<unit>(?:business )?days?|hours?|minutes?|seconds?|weeks?|months?|years?|"
+    r"grams?|litres?|kg|ml|gb|mb|rupees?|percent)\b", re.I
+)
+
+
 class GroundednessChecker(Guardrail):
     name = "groundedness"
 
@@ -194,6 +256,7 @@ class GroundednessChecker(Guardrail):
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
         nli_model: str = DEFAULT_NLI_MODEL,
         window_sentences: int | None = DEFAULT_WINDOW_SENTENCES,
+        cache_source_embeddings: bool = False,
     ):
         """
         Groundedness checker adhering to the 'Cosine only rejects, NLI decides' architecture.
@@ -205,6 +268,7 @@ class GroundednessChecker(Guardrail):
         - embedder: Optional batched (claims, chunks) -> similarity-matrix callable.
         - nli_classifier: Optional batched [(premise, hypothesis)] -> entailment-probs callable.
         - on_missing_source: "block" (default) fails closed when no source is given; "skip" passes.
+        - cache_source_embeddings: reuse the last set of up to 128 source vectors per built-in embedder.
         - window_sentences: source is split into windows of this many sentences for ranking and
           NLI (default 2). None = the old 200-word chunks with 40 words of overlap.
         """
@@ -219,10 +283,21 @@ class GroundednessChecker(Guardrail):
         self.embedding_model = embedding_model
         self.nli_model = nli_model
         self.window_sentences = None if window_sentences is None else max(1, window_sentences)
+        self._load_lock = Lock()
+        self.cache_source_embeddings = cache_source_embeddings
+        self._source_cache: tuple[bytes, Any] | None = None
         self._embedder = embedder
         self._nli_classifier = nli_classifier
 
+    def clear_source_cache(self) -> None:
+        """Drop the cached vectors. Call after in-flight checks finish."""
+        self._source_cache = None
+
     def _get_embedder(self) -> Embedder:
+        with self._load_lock:
+            return self._load_embedder()
+
+    def _load_embedder(self) -> Embedder:
         if self._embedder is not None:
             return self._embedder
 
@@ -257,15 +332,41 @@ class GroundednessChecker(Guardrail):
             return torch.cat(out)
 
         def _hf_embedder(claims: list[str], chunks: list[str]) -> list[list[float]]:
-            # Source chunks encoded once per call, all claims batch-encoded in one call
-            chunk_emb = _encode(chunks)
-            claim_emb = _encode(claims)
+            # Key the exact ordered windows, including claim-dependent context.
+            # Snapshot once so concurrent replacements cannot mix keys and vectors.
+            key = None
+            if self.cache_source_embeddings and len(chunks) <= 128:
+                digest = sha256()
+                for chunk in chunks:
+                    data = chunk.encode("utf-8")
+                    digest.update(len(data).to_bytes(8, "big"))
+                    digest.update(data)
+                key = digest.digest()
+                cached = self._source_cache
+                if cached is not None and cached[0] == key:
+                    return (_encode(claims) @ cached[1].T).tolist()
+
+            # Share a forward pass for small inputs. Keep long sources separate
+            # so a single long passage doesn't pad a large batch of short claims.
+            if len(chunks) + len(claims) <= EMBED_BATCH_SIZE and all(len(t) <= 400 for t in chunks + claims):
+                vectors = _encode(chunks + claims)
+                chunk_emb, claim_emb = vectors[:len(chunks)], vectors[len(chunks):]
+            else:
+                chunk_emb = _encode(chunks)
+                claim_emb = _encode(claims)
+            if key is not None:
+                # A slice of a combined batch would also retain the answer vectors.
+                self._source_cache = (key, chunk_emb.clone())
             return (claim_emb @ chunk_emb.T).tolist()
 
         self._embedder = _hf_embedder
         return self._embedder
 
     def _get_nli(self) -> NLIClassifier:
+        with self._load_lock:
+            return self._load_nli()
+
+    def _load_nli(self) -> NLIClassifier:
         if self._nli_classifier is not None:
             return self._nli_classifier
 
@@ -367,6 +468,9 @@ class GroundednessChecker(Guardrail):
             chunks = _chunk_text(source_str, chunk_size=DEFAULT_CHUNK_SIZE, overlap=DEFAULT_CHUNK_OVERLAP)
         else:
             chunks = _sentence_windows(source_str, self.window_sentences)
+        # Keep adjacent pairs as candidates. Add longer context only for likely references.
+        if self.window_sentences == 2 and len(chunks) > 1 and self.max_source_chunks is None:
+            chunks.extend(_context_windows(source_str, [claim for _, claim in claims]))
         total_chunks = len(chunks)
         truncated = False
         if self.max_source_chunks is not None and total_chunks > self.max_source_chunks:
@@ -382,12 +486,23 @@ class GroundednessChecker(Guardrail):
         nli_pairs: list[tuple[str, str]] = []
         pair_owner: list[int] = []
         best_sims: list[float] = []
+        conflicts: set[int] = set()
         for ci, (_, claim) in enumerate(claims):
             sims = [float(x) for x in sim_matrix[ci]]
             ranked = sorted(range(len(sims)), key=lambda j: sims[j], reverse=True)
             best_sims.append(sims[ranked[0]] if ranked else 0.0)
             for j in ranked[:self.top_k]:
-                if sims[j] >= self.t_low:
+                # Short durations can be a verbatim span despite low embedding similarity.
+                # They must still pass NLI, including checks for negation.
+                literal = claim.rstrip(" .!")
+                if sims[j] < self.t_low and not (
+                    (_QUANTITY.fullmatch(literal) or _PRICE.fullmatch(literal))
+                    and re.search(r"(?<![\w.])" + re.escape(literal) + r"\b", chunks[j], re.I)
+                ):
+                    continue
+                if _conflicting_detail(chunks[j], claim):
+                    conflicts.add(ci)
+                else:
                     nli_pairs.append((chunks[j], claim))
                     pair_owner.append(ci)
 
@@ -411,7 +526,8 @@ class GroundednessChecker(Guardrail):
             details.append({
                 "sentence_index": sent_idx,
                 "best_sim": round(best_sims[ci], 4),
-                "action": "evaluated_by_nli" if evaluated else "rejected_by_cosine",
+                "action": ("evaluated_by_nli" if evaluated else
+                           "conflicting_detail" if ci in conflicts else "rejected_by_cosine"),
                 "score": round(score, 4),
                 "chunks_evaluated": len(evaluated),
             })
