@@ -38,6 +38,7 @@ from pydantic import BaseModel  # noqa: E402
 from guardrails import (  # noqa: E402
     Action, Decision, FakeProvider, GeminiProvider, GuardrailEngine, LLMProvider, PolicyConfig,
 )
+from python_example import python_example  # noqa: E402
 from guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
 from guardrails.schema_builder import SchemaSpecError, build_model, sample_instance  # noqa: E402
 
@@ -156,6 +157,11 @@ CHECK_NAMES = {
 }
 
 PII_NAMES = {
+    "upi": ("UPI ID", "UPI IDs"),
+    "gstin": ("GSTIN", "GSTINs"),
+    "ifsc": ("IFSC", "IFSCs"),
+    "passport": ("passport number", "passport numbers"),
+    "driving_licence": ("driving licence", "driving licences"),
     "email": ("email", "emails"),
     "phone": ("phone number", "phone numbers"),
     "aadhaar": ("Aadhaar number", "Aadhaar numbers"),
@@ -607,6 +613,8 @@ def explain(d: Decision) -> tuple[str, str | None]:
         return f"The {name} check didn't run, so the answer was blocked to be safe.", None
     if reason.startswith("toxic content detected"):
         tox = checks.get("toxicity", {})
+        if tox.get("counts", {}).get("implied_threat"):
+            return "The answer contains an implied threat.", None
         score, limit = tox.get("score"), tox.get("counts", {}).get("threshold")
         detail = (f"score {score:.2f}, limit {limit} · " if score is not None else "") + \
             f"incident {d.metadata.get('incident_id', '-')}"
@@ -671,6 +679,9 @@ def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, s
             else:
                 rows.append(("✓", GREEN, label, "none", "Nothing found."))
         elif name == "toxicity":
+            if counts.get("implied_threat"):
+                rows.append(("✗", RED, label, "threat", "Location and implied harm detected together."))
+                continue
             limit = counts.get("threshold")
             value = f"{score:.3f}" if score is not None else ""
             if c["passed"]:
@@ -844,7 +855,8 @@ def execute_run(schema: type[BaseModel] | None, inner: LLMProvider, prompt: str,
         engine = make_engine(schema, cls=TracingEngine, provider=provider,
                              before_validate=before_validate, after_validate=after_validate)
         t0 = time.perf_counter()
-        final = engine.run(prompt, source=source, **kwargs)
+        with engine:
+            final = engine.run(prompt, source=source, **kwargs)
         wall = time.perf_counter() - t0
 
         for call in provider.calls[len(attempts):]:  # provider failed before a decision
@@ -1045,6 +1057,14 @@ def render_validation(res: dict) -> None:
     stages = {"schema": "JSON shape", "parallel": "Checks"}
     bar_chart([(name, d.timings[key] * 1000, "") for key, name in stages.items() if key in d.timings],
               "Timings")
+    if res.get("python_example"):
+        install, code = res["python_example"]
+        with st.expander("Use in Python"):
+            note("Run from the repo root with Python 3.10 or newer.")
+            st.code(install, language=None)
+            note("Uses sample data and your schema." if not res["free_text"] else
+                 "Uses sample data. Your answer and source stay out of the code.")
+            st.code(code, language=None, wrap_lines=True)
 
 
 @st.fragment
@@ -1072,15 +1092,21 @@ def validate_section() -> None:
 
     with right:
         if submitted or st.session_state.pop("val_pending", False):
-            schema, err = resolve_schema(st.session_state["val_mode"], st.session_state.get("val_schema", ""))
+            spec = st.session_state.get("val_schema", "") if json_mode else None
+            schema, err = resolve_schema(st.session_state["val_mode"], spec or "")
             if err:
+                st.session_state.pop("val_result", None)
                 note(f"That schema doesn't work: {err}", RED)
                 return
-            decision = make_engine(schema).validate(
-                (st.session_state["val_response"] or "")[:MAX_RESPONSE_CHARS],
-                source=(st.session_state["val_source"] or "").strip()[:MAX_SOURCE_CHARS] or None,
-            )
-            st.session_state["val_result"] = {"decision": decision, "free_text": schema is None}
+            source = (st.session_state["val_source"] or "").strip()[:MAX_SOURCE_CHARS] or None
+            with make_engine(schema) as engine:
+                decision = engine.validate(
+                    (st.session_state["val_response"] or "")[:MAX_RESPONSE_CHARS], source=source,
+                )
+            st.session_state["val_result"] = {
+                "decision": decision, "free_text": schema is None,
+                "python_example": python_example(engine.config, spec, bool(source)),
+            }
         if st.session_state.get("val_result"):
             render_validation(st.session_state["val_result"])
         else:

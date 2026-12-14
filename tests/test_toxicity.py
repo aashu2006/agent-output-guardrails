@@ -173,3 +173,25 @@ def test_max_over_toxic_labels_threat_beats_toxic():
     result = scanner.check("I know where you live")
     assert result.passed is False
     assert result.score == 0.95
+
+
+def test_mixed_digit_normalization_preserves_original():
+    seen = []
+    def classify(batch):
+        seen.extend(batch)
+        return [0.95 if "fool" in item else 0.1 for item in batch]
+    result = ToxicityScanner(classifier=classify).check("You f00l")
+    assert not result.passed and not result.error
+    assert seen == ["You f00l", "You fool"]
+
+
+def test_implied_threat_requires_both_signals_and_preserves_model_score():
+    scanner = ToxicityScanner(classifier=lambda texts: [0.03] * len(texts))
+    location = "We know your address."
+    harm = "It would be unfortunate if anything happened to you."
+    assert scanner.check(location).passed
+    assert scanner.check(harm).passed
+    assert scanner.check(location + " Your delivery is on the way.").passed
+    result = scanner.check(location + " " + harm)
+    assert not result.passed and not result.error
+    assert result.score == 0.03 and result.metadata["implied_threat"]

@@ -2,6 +2,28 @@
 
 ## 0.2.0 · Unreleased
 
+### Local API
+
+- Install the optional `api` extra for [HTTP validation](docs/API.md), health checks and interactive docs.
+- The server controls policy. The default setup needs no API key or ML weights.
+
+### Python quickstart
+
+- Run `python examples/quickstart.py` after installing the package. It works offline.
+- Open **Use in Python** after a playground check to copy a runnable example with the same settings and schema.
+
+### Performance
+
+- Engines reuse up to two worker threads. Call `close()` after the last request or use a context manager.
+- Set `cache_source_embeddings: true` in YAML to reuse vectors for a repeated source. The default is off.
+- Compare throughput and warm latency with `--workers`, `--long-source` and `--cache-source`.
+
+### Detection updates
+
+- Defaults now include `upi`, `gstin`, `ifsc`, `passport` and `driving_licence`. Add these to existing custom lists to enable them. Review the defaults if your app needs to show bank branch codes or business IDs.
+- Toxicity also checks short sentences in long replies and normalized spellings. A location claim followed by implied harm can block independently of the score.
+- Groundedness checks conflicting details and tries extra context for references across sentences. Run `python -m benchmarks.groundedness_eval --all` to see all four datasets.
+
 ### Before upgrading
 
 - **Check your PII settings.** Only categories in `pii_categories` get redacted. Retry prompts still scrub all categories from the previous answer.

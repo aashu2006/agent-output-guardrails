@@ -44,3 +44,29 @@ def test_playground_validation_first(monkeypatch):
     assert check().metadata["checks"]["groundedness"]["status"] == "unverified"
     ui.text_area(key="val_response").set_value(" ")
     assert check().metadata["empty_response"] is True
+
+    ui.text_area(key="val_source").set_value("")
+    ui.text_area(key="val_response").set_value("My UPI ID is demo@upi.")
+    assert check().output == "My UPI ID is [REDACTED_UPI]."
+    ui.text_area(key="val_response").set_value(
+        "We know your address. It would be a shame if anything happened to you."
+    )
+    assert check().metadata["checks"]["toxicity"]["counts"]["implied_threat"]
+
+    assert any(item.label == "Use in Python" for item in ui.expander)
+    install, snippet = ui.session_state["val_result"]["python_example"]
+    assert ".[ml]" in install and "We know your address" not in snippet
+    assert snippet in [item.value for item in ui.code]
+    ui.text_area(key="val_source").set_value("This private source must stay out of the code.")
+    check()
+    _, snippet = ui.session_state["val_result"]["python_example"]
+    assert "private source" not in snippet and "Refunds take 7 days." in snippet
+
+    ui.button(key="val_ex_5").click().run()
+    assert not ui.exception
+    _, snippet = ui.session_state["val_result"]["python_example"]
+    assert "build_model" in snippet and "customer" in snippet
+    ui.text_area(key="val_schema").set_value("{")
+    next(button for button in ui.button if button.label == "Check").click().run()
+    assert not ui.exception
+    assert not any(item.label == "Use in Python" for item in ui.expander)

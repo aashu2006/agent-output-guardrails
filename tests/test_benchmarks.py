@@ -68,3 +68,19 @@ def test_cli_requires_models_if_requested(monkeypatch):
     monkeypatch.setattr(latency_bench, "stage_available", lambda stage: (False, "missing"))
     with pytest.raises(SystemExit, match="2"):
         latency_bench.main()
+
+
+def test_concurrent_latency_benchmark_records_all_requests():
+    with _pii_engine() as engine:
+        stats = run_latency_benchmark(engine, num_requests=15, workers=3)
+        assert stats["workers"] == 3
+        assert stats["requests_per_second"] > 0 and stats["first_ms"] > 0
+        assert stats["stages"]["total"]["n"] == 15
+        assert not stats["cache_source_embeddings"]
+
+
+@pytest.mark.parametrize("args", [["--workers", "0"], ["--core-only", "--cache-source"]])
+def test_invalid_benchmark_modes(monkeypatch, args):
+    monkeypatch.setattr("sys.argv", ["bench", *args])
+    with pytest.raises(SystemExit, match="2"):
+        latency_bench.main()

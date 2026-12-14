@@ -143,3 +143,32 @@ def test_redaction_that_breaks_a_field_constraint_fails_closed():
     assert d.action == Action.BLOCK
     assert d.output is None
     assert "redaction" in d.reason
+
+
+@pytest.mark.parametrize("category,value,token", [
+    ("upi", "9876543210@okaxis", "[REDACTED_UPI]"),
+    ("upi", "sample.user@YBL", "[REDACTED_UPI]"),
+    ("gstin", "27ABCDE1234F1ZA", "[REDACTED_GSTIN]"),
+    ("ifsc", "TEST0AB1234", "[REDACTED_IFSC]"),
+    ("passport", "Z1234567", "[REDACTED_PASSPORT]"),
+    ("driving_licence", "MH-12-2020-1234567", "[REDACTED_DL]"),
+    ("driving_licence", "KA0120191234567", "[REDACTED_DL]"),
+])
+def test_indian_identifiers(category, value, token):
+    import json
+    text = "Passport no. " + value if category == "passport" else "Details: " + value
+    assert _redact_text(text + ".") == (text.replace(value, token) + ".", {category: 1})
+    parsed = {"nested": [value]}
+    result = pii.check(json.dumps(parsed), {"parsed": parsed})
+    assert json.loads(result.transformed_output) == {"nested": [token]}
+    assert value not in str(result.metadata)
+    assert PIIScanner(["ip"]).check(value).transformed_output is None
+
+
+@pytest.mark.parametrize("text", ["Order A1234567", "Build TEST1AB1234", "user@localhost", "MH123456"])
+def test_identifier_lookalikes_pass(text):
+    assert _redact_text(text) == (text, {})
+
+
+def test_upi_prefix_does_not_partially_redact_an_email():
+    assert _redact_text("user@upi.example") == ("[REDACTED_EMAIL]", {"email": 1})

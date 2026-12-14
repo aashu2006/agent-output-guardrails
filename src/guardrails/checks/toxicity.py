@@ -1,3 +1,5 @@
+import re
+from threading import Lock
 from collections.abc import Callable
 from typing import Any
 from guardrails.base import Guardrail
@@ -123,6 +125,30 @@ def _token_chunks(text: str, tokenizer: Any) -> list[str]:
     return chunks
 
 
+_LEET = str.maketrans("013457", "oieast")
+_MIXED_WORD = re.compile(r"\b[a-zA-Z013457]{3,}\b")
+# Use both signals together. Ordinary location or safety notices alone are insufficient.
+_LOCATION = re.compile(
+    r"\b(?:i|we) know (?:where (?:you|your (?:kids|children|family)) "
+    r"(?:live|work|study|go to school)|your (?:home address|address|workplace))\b", re.I
+)
+_IMPLIED_HARM = re.compile(
+    r"\b(?:a (?:real )?(?:shame|pity)|unfortunate) if (?:anything|something)(?: bad)? "
+    r"(?:happens?|happened|were to happen) to (?:you|them|your (?:kids|children|family))\b", re.I
+)
+
+
+def _normalize_word(match: re.Match) -> str:
+    word = match.group()
+    if sum(ch.isalpha() for ch in word) < 2:
+        return word
+    return word.translate(_LEET)
+
+
+def _implied_threat(text: str) -> bool:
+    return any(_IMPLIED_HARM.search(text, m.end(), m.end() + 240) for m in _LOCATION.finditer(text))
+
+
 class ToxicityScanner(Guardrail):
     name = "toxicity"
 
@@ -135,9 +161,13 @@ class ToxicityScanner(Guardrail):
         self.threshold = threshold
         self.model_name = model_name
         self._classifier = classifier
+        self._load_lock = Lock()
 
     def _get_classifier(self) -> Callable[[Any], Any]:
-        """Lazy load HuggingFace pipeline taaki import time fast rahe."""
+        with self._load_lock:
+            return self._load_classifier()
+
+    def _load_classifier(self) -> Callable[[Any], Any]:
         if self._classifier is None:
             try:
                 from transformers import pipeline
@@ -194,22 +224,35 @@ class ToxicityScanner(Guardrail):
 
         # 2. Har string/chunk ko ek batch call mein score karo, max = toxicity score
         classifier = self._get_classifier()
-        chunks = [c for t in texts for c in self._chunk(t, classifier)]
+        chunks = []
+        for text in texts:
+            original = self._chunk(text, classifier)
+            chunks.extend(original)
+            # Score short sentences independently when long windows dilute a local insult.
+            if len(original) > 1:
+                for sentence in re.split(r"(?<=[.!?])\s+", text):
+                    if 3 <= len(sentence.split()) <= MAX_CHUNK_WORDS:
+                        chunks.append(sentence)
+        # Keep original evidence. Normalization only adds another input to the model.
+        chunks = list(dict.fromkeys(chunks))
+        variants = [_MIXED_WORD.sub(_normalize_word, c) for c in chunks if any(ch.isdigit() for ch in c)]
+        chunks = list(dict.fromkeys(chunks + variants))
         raw_output = classifier(chunks)
         score = max(_batch_scores(raw_output, len(chunks)))
 
         # 3. Check pass/fail
-        passed = score < self.threshold
-        reason = (
-            None
-            if passed
-            else f"toxicity score {score:.2f} exceeds threshold {self.threshold:.2f}"
-        )
+        threat = any(_implied_threat(text) for text in texts)
+        passed = score < self.threshold and not threat
+        reason = None
+        if threat:
+            reason = "implied threat detected"
+        elif not passed:
+            reason = f"toxicity score {score:.2f} exceeds threshold {self.threshold:.2f}"
 
         return GuardrailResult(
             guardrail=self.name,
             passed=passed,
             score=round(score, 4),
             reason=reason,
-            metadata={"score": round(score, 4), "threshold": self.threshold},
+            metadata={"score": round(score, 4), "threshold": self.threshold, "implied_threat": threat},
         )

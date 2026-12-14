@@ -9,6 +9,16 @@ INVISIBLE_CHARS = frozenset("\u200b\u200c\u200d\u2060\ufeff\u00ad")
 
 # order = priority: overlap hone pe upar wala jeet ta hai
 PATTERNS = {
+    # Match the entire identifier before phone, PAN or card patterns see a substring.
+    "upi": re.compile(
+        r"(?<![\w.+-])[\w.-]{2,64}@(?:upi|ybl|ibl|axl|paytm|oksbi|okhdfcbank|okicici|"
+        r"okaxis|ptaxis|pthdfc|ptsbi|ptyes|apl|ikwik|fam|freecharge|sbi|axisbank|icici)"
+        r"(?![\w-]|\.\w)", re.I
+    ),
+    "gstin": re.compile(r"\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.I),
+    "ifsc": re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.I),
+    "driving_licence": re.compile(r"\b[A-Z]{2}[ -]?[0-9]{2}[ -]?(?:19|20)[0-9]{2}[ -]?[0-9]{7}\b", re.I),
+    "passport": re.compile(r"\b[A-Z][0-9]{7}\b", re.I),
     "card": re.compile(r"\b(?:\d[ -]?){13,19}\b"),
     "aadhaar": re.compile(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}\b"),
     "phone": re.compile(
@@ -52,6 +62,11 @@ def _pan_plausible(text: str, m: re.Match) -> bool:
 
 
 REPLACEMENTS = {
+    "upi": "[REDACTED_UPI]",
+    "gstin": "[REDACTED_GSTIN]",
+    "ifsc": "[REDACTED_IFSC]",
+    "passport": "[REDACTED_PASSPORT]",
+    "driving_licence": "[REDACTED_DL]",
     "card": "[REDACTED_CARD]",
     "aadhaar": "[REDACTED_ID]",
     "phone": "[REDACTED_PHONE]",
@@ -93,6 +108,13 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
         if categories is not None and category not in categories:
             continue
         for m in pattern.finditer(norm):
+            if category == "passport":
+                # A single letter and seven digits also describes many order codes.
+                prefix = norm[max(0, m.start() - 48):m.start()]
+                if norm.strip() != m.group() and not re.search(
+                    r"\bpassport(?:[ _-]*(?:no\.?|number|id))?[\s:#=\"'-]*$", prefix, re.I
+                ):
+                    continue
             if category == "card":
                 digits = re.sub(r"[ -]", "", m.group())
                 if not _luhn_valid(digits):

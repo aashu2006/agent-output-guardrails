@@ -91,3 +91,33 @@ def test_engine_blocks_ungrounded_output():
     assert decision.action == Action.BLOCK
     assert "cannot verify against source" in decision.reason
     assert decision.output is None
+
+
+def test_single_check_runs_inline(monkeypatch):
+    with GuardrailEngine() as engine:
+        def unexpected(*args):
+            raise AssertionError("no worker needed for a single check")
+        monkeypatch.setattr(engine._workers, "submit", unexpected)
+        assert engine.validate("mail me at user@example.com").action == Action.MODIFY
+
+
+def test_concurrent_requests_stay_isolated_and_close_cleanly():
+    from concurrent.futures import ThreadPoolExecutor
+    import pytest
+    from guardrails.providers import FakeProvider
+
+    config = PolicyConfig(enabled=["pii", "toxicity"])
+    scanner = ToxicityScanner(classifier=lambda texts: [float("toxic" in t) for t in texts])
+    provider = FakeProvider(["unused"])
+    with GuardrailEngine(config=config, toxicity_scanner=scanner, provider=provider) as engine:
+        inputs = ["ok", "user@example.com", "toxic", "another reply"] * 10
+        with ThreadPoolExecutor(max_workers=4) as callers:
+            decisions = list(callers.map(engine.validate, inputs))
+        assert [d.output for d in decisions] == ["ok", "[REDACTED_EMAIL]", None, "another reply"] * 10
+        assert [d.action for d in decisions] == [Action.ALLOW, Action.MODIFY, Action.BLOCK, Action.ALLOW] * 10
+    engine.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.validate("ok")
+    with pytest.raises(RuntimeError, match="closed"):
+        engine.run("ok")
+    assert provider.call_count == 0

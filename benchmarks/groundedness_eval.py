@@ -4,6 +4,7 @@ Positive class = "ungrounded" (what the guardrail is meant to catch). A check er
 as a positive prediction, because the engine fails closed (BLOCK) on errors.
 
     python3 -m benchmarks.groundedness_eval            # real MiniLM + DeBERTa NLI models
+    python3 -m benchmarks.groundedness_eval --all      # separate reports for all four splits
     python3 -m benchmarks.groundedness_eval --verbose  # per-item scores
 """
 
@@ -15,6 +16,10 @@ from typing import Any
 from guardrails.checks.groundedness import GroundednessChecker, _split_sentences
 
 DATA_PATH = Path(__file__).resolve().parent / "data" / "groundedness_eval.json"
+
+
+SPLITS = (DATA_PATH, DATA_PATH.with_name("groundedness_heldout.json"),
+          DATA_PATH.with_name("support_eval.json"), DATA_PATH.with_name("support_heldout.json"))
 
 
 def load_items(path: Path = DATA_PATH) -> list[dict[str, Any]]:
@@ -47,6 +52,7 @@ def evaluate(checker: GroundednessChecker, items: list[dict[str, Any]]) -> dict[
         rows.append({
             "id": it["id"],
             "type": it["type"],
+            "domain": it.get("domain"),
             "trick": it.get("trick"),
             "size": source_size(it["source"]),
             "gold": it["label"] == "ungrounded",
@@ -65,6 +71,8 @@ def evaluate(checker: GroundednessChecker, items: list[dict[str, Any]]) -> dict[
         "overall": _metrics(rows),
         "by_source_size": {s: _metrics([r for r in rows if r["size"] == s]) for s in ("short", "paragraph")},
         "by_type": by_type,
+        "by_domain": {d: _metrics([r for r in rows if r["domain"] == d])
+                      for d in sorted({r["domain"] for r in rows if r["domain"]})},
         "errors": sum(r["error"] for r in rows),
         "threshold": checker.t_ground,
         "rows": rows,
@@ -86,6 +94,10 @@ def print_report(report: dict[str, Any], verbose: bool = False) -> None:
     for s, m in report["by_source_size"].items():
         print(f"  {s:<10} n={m['n']:<3} acc {m['accuracy']:.3f}  prec {m['precision']:.3f}  "
               f"rec {m['recall']:.3f}  (tp {m['tp']} fp {m['fp']} fn {m['fn']} tn {m['tn']})")
+    if report["by_domain"]:
+        print("\nby domain:")
+        for domain, metrics in report["by_domain"].items():
+            print(f"  {domain:<10} n={metrics['n']}  false blocks={metrics['fp']}  misses={metrics['fn']}")
     if verbose:
         print("\nid  type          trick     size       score   gold        pred")
         for r in report["rows"]:
@@ -98,10 +110,20 @@ def print_report(report: dict[str, Any], verbose: bool = False) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Groundedness eval on hand-labelled pairs")
-    parser.add_argument("--data", type=Path, default=DATA_PATH)
+    data = parser.add_mutually_exclusive_group()
+    data.add_argument("--data", type=Path, default=DATA_PATH)
+    data.add_argument("--all", action="store_true", help="Report each dataset separately")
     parser.add_argument("--verbose", action="store_true", help="print per-item scores")
     args = parser.parse_args()
-    print_report(evaluate(GroundednessChecker(), load_items(args.data)), verbose=args.verbose)
+    checker = GroundednessChecker()
+    errors = 0
+    for path in SPLITS if args.all else (args.data,):
+        print(path.name)
+        report = evaluate(checker, load_items(path))
+        print_report(report, verbose=args.verbose)
+        errors += report["errors"]
+    if errors:
+        raise SystemExit(f"{errors} checker errors. Resolve these before comparing results.")
 
 
 if __name__ == "__main__":
