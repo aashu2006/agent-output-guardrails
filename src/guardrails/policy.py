@@ -43,7 +43,18 @@ def _safe_counts(metadata: dict) -> dict:
 def _safe_summary(agg: AggregatedResults) -> dict:
     checks = {}
     for r in agg.results:
-        summary: dict = {"passed": r.passed, "error": r.error}
+        status = "passed" if r.passed else "failed"
+        if r.error:
+            status = "error"
+        elif r.guardrail == "groundedness":
+            if r.metadata.get("missing_source"):
+                status = "skipped" if r.passed else "unverified"
+            elif r.metadata.get("unverified"):
+                status = "unverified"
+        elif r.transformed_output is not None:
+            status = "modified"
+        summary: dict = {"status": status, "passed": None if status == "skipped" else r.passed,
+                         "error": r.error}
         if r.score is not None:
             summary["score"] = r.score
         counts = _safe_counts(r.metadata)
@@ -54,7 +65,7 @@ def _safe_summary(agg: AggregatedResults) -> dict:
 
 
 class PolicyEngine:
-    """Phase 1: fail closed, modify, allow. REASK activates in Phase 2."""
+    """Resolve check results into one decision with bounded repair attempts."""
 
     def decide(
         self,
@@ -135,7 +146,8 @@ class PolicyEngine:
         # 6. sab clean -> allow
         return Decision(
             action=Action.ALLOW,
-            reason="all checks passed",
+            reason=("groundedness skipped: no source" if groundedness and groundedness.metadata.get("missing_source")
+                    else "all checks passed"),
             output=candidate,
             metadata=collected_metadata,
         )

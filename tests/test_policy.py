@@ -135,6 +135,7 @@ def test_decision_metadata_is_whitelisted_summary_only():
 
     pii = d.metadata["checks"]["pii"]
     assert pii == {
+        "status": "passed",
         "passed": True,
         "error": False,
         "score": 0.4,

@@ -40,3 +40,10 @@ def test_wrong_year_claim_fails(checker):
     assert res.error is False
     assert res.passed is False
     assert res.metadata["details"][0]["action"] == "evaluated_by_nli"
+
+
+def test_short_refund_answer(checker):
+    for answer, expected in [("90 days.", False), ("7 days.", True)]:
+        res = checker.check(answer, {"source": "Refunds take 7 days."})
+        assert res.metadata["claims_evaluated"] == 1
+        assert res.passed is expected, res

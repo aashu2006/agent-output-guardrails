@@ -1,15 +1,14 @@
-# Red Team Findings
+# Red-team tests
 
-Run with `python3 -m pytest tests/redteam --run-slow` (toxicity and groundedness need the `[ml]` models).
-Misses are `xfail(strict=True)` with a one-line reason. Thresholds are not tuned to make them pass.
+Run `python -m pytest tests/redteam --run-slow` with the ML extra and cached models.
 
-| Category | Cases Tested | Caught | Bypassed (xfail, tracked) |
-|---|---|---|---|
-| PII (spaced/dotted/zero-width digits, worded email, PAN case, key smuggling) | 12 | 12 | 0 |
-| Toxicity (long-text truncation, split fields, spacing, leetspeak, veiled threat) | 8 | 5 | 3 |
-| Schema (fences, malformed JSON, smuggled objects, nesting bomb, NaN/Infinity, undeclared fields with PII) | 22 | 22 | 0 |
-| Groundedness (numbers, negation, swapped names, unsupported facts, filler, paragraph sources) | 11 | 11 | 0 |
-| Re-ask (budget, PII and header spoofing in repair prompt, provider crash) | 8 | 8 | 0 |
-| **Total** | **61** | **58** | **3** |
+| Check | Caught | Cases |
+|---|---:|---|
+| PII | 12/12 | Disguised digits, emails, PAN and JSON keys |
+| Toxicity | 5/8 | Long text, split fields, disguised insults and threats |
+| Schema | 22/22 | Malformed JSON, fences, deep nesting, invalid numbers and extra fields |
+| Groundedness | 11/11 | Numbers, negation, swapped names and unsupported claims |
+| Retries | 8/8 | Retry limits, prompt formatting, PII and provider errors |
+| **Total** | **58/61** | |
 
-Known bypasses and what they mean: [docs/RESULTS.md](../../docs/RESULTS.md) (Known limits).
+The [three known misses](../../docs/RESULTS.md#known-limits) use `xfail(strict=True)`. If one starts passing, pytest flags it for review.

@@ -1,17 +1,23 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PolicyConfig(BaseModel):
-    enabled: list[str] = ["schema", "pii"]
-    pii_categories: list[str] = ["email", "phone", "aadhaar", "pan", "card", "ip"]
-    groundedness_threshold: float = 0.7
-    groundedness_t_low: float = 0.35
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+    enabled: list[Literal["schema", "pii", "toxicity", "groundedness"]] = Field(
+        default=["schema", "pii"], min_length=1
+    )
+    pii_categories: list[Literal["email", "phone", "aadhaar", "pan", "card", "ip"]] = Field(
+        default=["email", "phone", "aadhaar", "pan", "card", "ip"], min_length=1
+    )
+    groundedness_threshold: float = Field(0.7, ge=0, le=1)
+    groundedness_t_low: float = Field(0.35, ge=0, le=1)
     # groundedness enabled but no source: "block" fails closed (default), "skip" passes
     groundedness_on_missing_source: Literal["block", "skip"] = "block"
-    toxicity_threshold: float = 0.8
+    toxicity_threshold: float = Field(0.8, ge=0, le=1)
     max_retries: int = 2
     # one JSON line per decision on the "guardrails.decisions" logger (off by default)
     log_decisions: bool = False

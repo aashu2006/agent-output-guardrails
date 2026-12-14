@@ -13,7 +13,7 @@ DEFAULT_CHUNK_OVERLAP = 40
 # model reads 1-2 sentence premises well but calls almost anything "neutral" against a
 # 3+ sentence premise; 2 (not 1) keeps pronouns like "It ..." next to what they refer to.
 DEFAULT_WINDOW_SENTENCES = 2
-MIN_CLAIM_WORDS = 4       # Skip fragments < 4 words
+MIN_CLAIM_WORDS = 4       # Short numeric answers are checked too
 
 DEFAULT_EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 DEFAULT_NLI_MODEL = "cross-encoder/nli-deberta-v3-xsmall"
@@ -115,7 +115,7 @@ def _extract_claim(sentence: str, min_words: int = MIN_CLAIM_WORDS) -> str | Non
 
     Leading filler ("Sure, here is the answer:", "Based on the provided context,") is
     stripped and the REST is checked. A sentence is skipped only when it is a question,
-    pure chatter/filler, or a fragment shorter than min_words."""
+    pure chatter/filler, or a nonnumeric fragment shorter than min_words."""
     text = sentence.strip()
     if not text or text.endswith("?"):
         return None
@@ -130,13 +130,13 @@ def _extract_claim(sentence: str, min_words: int = MIN_CLAIM_WORDS) -> str | Non
         return None
     if any(p.fullmatch(core) for p in CHATTER_PATTERNS):
         return None
-    if len(text.split()) < min_words:
+    if len(text.split()) < min_words and not re.search(r"\b\d", text):
         return None
     return text[0].upper() + text[1:]
 
 
 def _is_claim(sentence: str, min_words: int = MIN_CLAIM_WORDS) -> bool:
-    """Claim filter: skips questions, pure chatter/filler, and short fragments (< min_words)."""
+    """Claim filter: skips questions, pure chatter/filler, and short nonnumeric fragments."""
     return _extract_claim(sentence, min_words) is not None
 
 
@@ -308,17 +308,15 @@ class GroundednessChecker(Guardrail):
 
         # No source: fail closed by default; "skip" mode passes and records it
         if source is None or not str(source).strip():
-            if self.on_missing_source == "skip":
+            if context.get("on_missing_source", self.on_missing_source) == "skip":
                 return GuardrailResult(
                     guardrail=self.name,
                     passed=True,
-                    score=1.0,
                     metadata={"skipped": "no_source", "missing_source": True},
                 )
             return GuardrailResult(
                 guardrail=self.name,
                 passed=False,
-                score=0.0,
                 reason="no source provided: groundedness cannot be verified",
                 metadata={"missing_source": True},
             )
@@ -359,9 +357,9 @@ class GroundednessChecker(Guardrail):
         if not claims:
             return GuardrailResult(
                 guardrail=self.name,
-                passed=True,
-                score=1.0,
-                metadata={**base_meta, "score": 1.0, "ungrounded_count": 0, "ungrounded_indices": []},
+                passed=False,
+                reason="no claims could be verified",
+                metadata={**base_meta, "unverified": True},
             )
 
         # Step 3: Chunk source; rank across ALL chunks unless an explicit cap is configured

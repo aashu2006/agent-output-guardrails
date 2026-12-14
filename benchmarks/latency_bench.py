@@ -140,6 +140,8 @@ def run_latency_benchmark(
         payload = inputs[i % len(inputs)]
         t0 = time.perf_counter()
         decision = engine.validate(payload, source=source)
+        if any(c["error"] for c in decision.metadata["checks"].values()):
+            raise RuntimeError("A check failed during the benchmark")
         latencies_ms.append((time.perf_counter() - t0) * 1000.0)
         for stage in STAGES:
             if stage in decision.timings:
@@ -211,9 +213,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="GuardrailEngine Latency Benchmark Harness")
     parser.add_argument("--requests", type=int, default=100, help="Number of synthetic requests (default: 100)")
     parser.add_argument("--target-p95", type=float, default=200.0, help="Target p95 latency threshold in ms (default: 200.0)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--core-only", action="store_true", help="Run schema and PII without ML dependencies")
+    mode.add_argument("--require-all", action="store_true", help="Fail if either ML stage is unavailable")
     args = parser.parse_args()
+    if args.requests < 1:
+        parser.error("--requests must be positive")
 
-    engine, _, skipped = build_engine()
+    engine, _, skipped = build_engine(stages=("pii",)) if args.core_only else build_engine()
+    if args.require_all and skipped:
+        parser.error(f"Required stages unavailable: {', '.join(skipped)}")
     for stage, why in skipped.items():
         print(f"[benchmark] skipping {stage} stage: {why}")
 
@@ -223,6 +232,8 @@ def main() -> None:
         p95_threshold_ms=args.target_p95,
     )
     print_benchmark_report(stats, skipped)
+    if not stats["sla_passed"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

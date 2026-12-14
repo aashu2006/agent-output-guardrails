@@ -25,12 +25,12 @@ def _grounded_mock():
     """Embedder: everything is similar. NLI: entailed only when the claim mentions 2012/Jenkins."""
     embed = lambda claims, chunks: [[0.9] * len(chunks) for _ in claims]
     nli = lambda pairs: [0.95 if ("2012" in h or "Jenkins" in h) else 0.05 for _, h in pairs]
-    return GroundednessChecker(embedder=embed, nli_classifier=nli)
+    return GroundednessChecker(embedder=embed, nli_classifier=nli, on_missing_source="skip")
 
 
 def _engine(enabled=ALL, provider=None, groundedness=None, max_retries=2, toxicity=None):
     return GuardrailEngine(
-        config=PolicyConfig(enabled=enabled, max_retries=max_retries),
+        config=PolicyConfig(enabled=enabled, max_retries=max_retries, groundedness_on_missing_source="skip"),
         toxicity_scanner=toxicity or _toxicity(),
         groundedness_checker=groundedness or _grounded_mock(),
         provider=provider,
@@ -89,11 +89,13 @@ def test_grounded_text_with_source_allows():
 def test_groundedness_skipped_without_source_and_models_never_called():
     def boom(*_):
         raise AssertionError("groundedness model must not run without a source")
-    checker = GroundednessChecker(embedder=boom, nli_classifier=boom)  # default: block on missing
+    checker = GroundednessChecker(embedder=boom, nli_classifier=boom, on_missing_source="skip")
     d = _engine(groundedness=checker).validate("Paris is the capital of France.")
     assert d.action == Action.ALLOW
     g = d.metadata["checks"]["groundedness"]
-    assert g["passed"] is True and g["counts"]["skipped"] is True and g["counts"]["missing_source"] is True
+    assert g["passed"] is None and g["status"] == "skipped"
+    assert g["counts"]["missing_source"] and "score" not in g
+    assert "skipped" in d.reason
 
 
 def test_source_via_context_dict():
@@ -107,9 +109,11 @@ def test_json_text_is_not_parsed_in_free_text_mode():
     assert d.output == '{"a": 1'
 
 
-def test_empty_text_allows_empty():
-    d = _engine(enabled=["pii", "toxicity"]).validate("")
-    assert d.action == Action.ALLOW
+def test_empty_text_blocks_before_inference():
+    for text in ("", "  \t\n"):
+        d = _engine().validate(text)
+        assert d.action == Action.BLOCK and d.output is None
+        assert d.metadata == {"empty_response": True, "checks": {}}
 
 
 def test_check_crash_fails_closed():
@@ -194,3 +198,22 @@ def test_json_mode_repair_prompt_wording_unchanged():
     engine = GuardrailEngine(Item, config=PolicyConfig(enabled=["schema"]), provider=provider)
     assert engine.run("give json").action == Action.ALLOW
     assert "strictly adhering to the required schema" in provider.history[1]
+
+
+def test_missing_source_default_blocks_even_with_retries():
+    d = GuardrailEngine(config=PolicyConfig(enabled=["groundedness"])).validate("90 days.", retries_left=2)
+    assert d.action == Action.BLOCK
+    assert d.metadata["checks"]["groundedness"]["status"] == "unverified"
+
+
+def test_short_number_is_checked_even_in_mixed_answer():
+    d = _engine().validate(GROUNDED + " 90 days.", source=SOURCE)
+    assert d.action == Action.BLOCK
+    assert d.metadata["checks"]["groundedness"]["counts"]["claims_evaluated"] == 2
+
+
+def test_no_claims_block_without_perfect_score():
+    d = _engine().validate("Yes.", source=SOURCE)
+    assert d.action == Action.BLOCK
+    g = d.metadata["checks"]["groundedness"]
+    assert g["status"] == "unverified" and "score" not in g

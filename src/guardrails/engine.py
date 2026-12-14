@@ -31,15 +31,19 @@ def _reason_codes(decision: Decision) -> list[str]:
     codes: list[str] = []
     for name, summary in decision.metadata.get("checks", {}).items():
         counts = summary.get("counts", {})
-        if summary.get("error"):
+        if summary.get("status") == "skipped":
+            codes.append("groundedness_skipped_no_source")
+        elif counts.get("unverified"):
+            codes.append("groundedness_unverified")
+        elif summary.get("error"):
             codes.append(f"{name}_error")
         elif not summary.get("passed"):
             if name == "groundedness" and counts.get("missing_source"):
                 codes.append("missing_source")
             else:
                 codes.append(_FAIL_CODES.get(name, f"{name}_failed"))
-        elif name == "groundedness" and counts.get("missing_source"):
-            codes.append("groundedness_skipped_no_source")
+    if decision.metadata.get("empty_response"):
+        codes.append("empty_response")
     if decision.action == Action.MODIFY:
         codes.append("pii_redacted")
     if decision.metadata.get("provider_error"):
@@ -53,9 +57,8 @@ class GuardrailEngine:
     JSON mode (schema given): schema gate first, then PII / toxicity / groundedness in parallel
     on the parsed values.
     Free-text mode (schema=None): no schema gate; PII / toxicity / groundedness run in parallel
-    on the plain text. PII MODIFY ships the redacted text. Groundedness is not run at all when
-    no source is given (reported as skipped). Re-ask only fires for groundedness failures
-    (toxicity always BLOCKs).
+    on the plain text. PII MODIFY ships the redacted text. Both modes honor the missing-source policy.
+    In free text, only groundedness failures can trigger a retry.
     """
 
     def __init__(
@@ -69,7 +72,9 @@ class GuardrailEngine:
         self.config = config or PolicyConfig()
         self.provider = provider
         self.schema_check = SchemaValidator(schema) if schema is not None else None
-        self.pii_check = PIIScanner()
+        if schema is None and set(self.config.enabled) == {"schema"}:
+            raise ValueError("Schema-only validation requires a schema")
+        self.pii_check = PIIScanner(self.config.pii_categories)
         self.toxicity_check = toxicity_scanner or ToxicityScanner(
             threshold=self.config.toxicity_threshold
         )
@@ -95,7 +100,7 @@ class GuardrailEngine:
             "mode": "text" if self.free_text else "json",
             "attempt": attempt,
             "decision": decision.action.value,
-            "failed_checks": [n for n, c in checks.items() if not c.get("passed") or c.get("error")],
+            "failed_checks": [n for n, c in checks.items() if c.get("passed") is False or c.get("error")],
             "reason_codes": _reason_codes(decision),
             "timings_ms": {k: round(v * 1000.0, 3) for k, v in decision.timings.items()},
         }
@@ -163,9 +168,10 @@ class GuardrailEngine:
                 )
             if "groundedness" in self.config.enabled:
                 src = source or (context or {}).get("source")
-                parallel_checks.append(
-                    (self.groundedness_check, {"source": src, "parsed": parsed_data})
-                )
+                parallel_checks.append((self.groundedness_check, {
+                    "source": src, "parsed": parsed_data,
+                    "on_missing_source": self.config.groundedness_on_missing_source,
+                }))
         else:
             # schema failed: still screen the raw text so a toxic output is BLOCKed, never re-asked
             if "toxicity" in self.config.enabled:
@@ -222,7 +228,11 @@ class GuardrailEngine:
         t0 = time.perf_counter()
         candidate = candidate if isinstance(candidate, str) else str(candidate or "")
 
-        results: list[GuardrailResult] = []
+        if not candidate.strip():
+            return Decision(action=Action.BLOCK, reason="empty response",
+                            metadata={"checks": {}, "empty_response": True},
+                            timings={"total": time.perf_counter() - t0})
+
         parallel_checks = []
         if "pii" in self.config.enabled:
             parallel_checks.append((self.pii_check, {}))
@@ -230,24 +240,16 @@ class GuardrailEngine:
             parallel_checks.append((self.toxicity_check, {}))
         if "groundedness" in self.config.enabled:
             src = source or (context or {}).get("source")
-            if src is not None and str(src).strip():
-                parallel_checks.append((self.groundedness_check, {"source": src}))
-            else:
-                # nothing to verify against: skip without touching the models
-                results.append(GuardrailResult(
-                    guardrail="groundedness", passed=True,
-                    reason="skipped: no source",
-                    metadata={"skipped": True, "missing_source": True},
-                ))
+            parallel_checks.append((self.groundedness_check, {
+                "source": src, "on_missing_source": self.config.groundedness_on_missing_source,
+            }))
 
+        results: list[GuardrailResult] = []
         if parallel_checks:
             t = time.perf_counter()
             with ThreadPoolExecutor(max_workers=3) as pool:
-                futures = [
-                    pool.submit(check.check, candidate, ctx)
-                    for check, ctx in parallel_checks
-                ]
-                results = [f.result() for f in futures] + results
+                futures = [pool.submit(check.check, candidate, ctx) for check, ctx in parallel_checks]
+                results = [f.result() for f in futures]
             timings["parallel"] = time.perf_counter() - t
 
         t = time.perf_counter()
