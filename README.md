@@ -1,10 +1,10 @@
-# agent-output-guardrails
+### agent output guardrails
 
-Check AI replies before users see them. Redact personal data, validate JSON, flag toxic language and check claims against a source.
+I check AI replies before users see them. Redact personal data, validate JSON, flag toxic language and check claims against a source.
 
 [Playground](https://agent-output-guardrails.streamlit.app) · [API](docs/API.md) · [Results](docs/RESULTS.md) · [Changelog](CHANGELOG.md)
 
-## Try it locally
+**Try it locally**
 
 Run from the repo root with Python 3.10+. No API key or model download needed.
 
@@ -25,7 +25,7 @@ print(decision.output if decision.output is not None else "Answer unavailable.")
 
 Reuse one engine across requests. Only `allow` and `modify` return output. Use a fallback for blocked replies.
 
-## Pick your checks
+**Pick your checks**
 
 - **Personal data** is redacted by default. [See all 11 categories](config/default.yaml).
 - **JSON** validation runs when you pass a Pydantic model as `schema`. [Example](examples/quickstart.py)
@@ -33,7 +33,7 @@ Reuse one engine across requests. Only `allow` and `modify` return output. Use a
 
 For a ready-to-run snippet, check a reply in the [playground](https://agent-output-guardrails.streamlit.app) and open **Use in Python**. It uses sample data and your schema.
 
-## Use HTTP
+**Use HTTP**
 
 ```bash
 python -m pip install ".[api]"
@@ -42,7 +42,7 @@ python -m uvicorn guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-lo
 
 Keep it on localhost. The API has no authentication. [Try it](http://127.0.0.1:8000/docs) · [Examples and settings](docs/API.md)
 
-## Run the checks
+**Run the checks**
 
 ```bash
 python -m pip install -e ".[dev,api]"
