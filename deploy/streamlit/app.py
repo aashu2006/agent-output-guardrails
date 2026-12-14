@@ -280,6 +280,14 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
 [data-testid="stExpanderIconError"] { color: var(--red) !important; }
 [data-testid="stCode"] pre { border: 1px solid var(--hairline); background: var(--surface) !important; }
 [data-testid="stCode"] pre, [data-testid="stCode"] code { color: var(--fg) !important; }
+.st-key-val_python { padding-top: 1rem; }
+.st-key-val_python summary { background: var(--card) !important; }
+.st-key-val_python summary:hover { background: var(--surface) !important; }
+.st-key-val_python summary + div { border-top-color: var(--border) !important; }
+.st-key-val_python .token { color: var(--fg) !important; }
+.st-key-val_python .token.keyword, .st-key-val_python .token.builtin { color: var(--red) !important; }
+.st-key-val_python .token.string { color: var(--green) !important; }
+.st-key-val_python .token.comment { color: var(--muted) !important; }
 /* Theme toggle, top right: two text buttons, "Light · Dark". */
 [data-testid="stMainBlockContainer"] { position: relative; }
 .st-key-theme_bar { position: absolute; top: 3rem; right: 1.5rem; width: auto !important; z-index: 5;
@@ -1057,14 +1065,6 @@ def render_validation(res: dict) -> None:
     stages = {"schema": "JSON shape", "parallel": "Checks"}
     bar_chart([(name, d.timings[key] * 1000, "") for key, name in stages.items() if key in d.timings],
               "Timings")
-    if res.get("python_example"):
-        install, code = res["python_example"]
-        with st.expander("Use in Python"):
-            note("Run from the repo root with Python 3.10 or newer.")
-            st.code(install, language=None)
-            note("Uses sample data and your schema." if not res["free_text"] else
-                 "Uses sample data. Your answer and source stay out of the code.")
-            st.code(code, language=None, wrap_lines=True)
 
 
 @st.fragment
@@ -1107,10 +1107,20 @@ def validate_section() -> None:
                 "decision": decision, "free_text": schema is None,
                 "python_example": python_example(engine.config, spec, bool(source)),
             }
-        if st.session_state.get("val_result"):
-            render_validation(st.session_state["val_result"])
+        res = st.session_state.get("val_result")
+        if res:
+            render_validation(res)
         else:
             note("Press Check to see the email and phone number removed, or choose another example.")
+
+    if res and res.get("python_example"):
+        install, code = res["python_example"]
+        with st.container(key="val_python"), st.expander("Use in Python"):
+            note("Run from the repo root with Python 3.10 or newer.")
+            st.code(install, language="bash")
+            note("Uses sample data and your schema." if not res["free_text"] else
+                 "Uses sample data. Your answer and source stay out of the code.")
+            st.code(code, language="python")
 
 
 # ---------------------------------------------------------------------------

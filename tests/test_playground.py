@@ -53,10 +53,14 @@ def test_playground_validation_first(monkeypatch):
     )
     assert check().metadata["checks"]["toxicity"]["counts"]["implied_threat"]
 
-    assert any(item.label == "Use in Python" for item in ui.expander)
     install, snippet = ui.session_state["val_result"]["python_example"]
     assert ".[ml]" in install and "We know your address" not in snippet
-    assert snippet in [item.value for item in ui.code]
+    example = next(item for item in ui.expander if item.label == "Use in Python")
+    assert example in ui.tabs[0].expander
+    assert all(example not in col.expander for col in ui.tabs[0].columns)
+    assert [(item.language, item.value) for item in example.code] == [
+        ("bash", install), ("python", snippet),
+    ]
     ui.text_area(key="val_source").set_value("This private source must stay out of the code.")
     check()
     _, snippet = ui.session_state["val_result"]["python_example"]
