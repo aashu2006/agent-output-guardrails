@@ -46,6 +46,7 @@ def _engine(schema=Profile, log=True, provider=None, max_retries=2):
     return GuardrailEngine(
         schema,
         config=PolicyConfig(enabled=["schema", "pii", "toxicity", "groundedness"],
+                            groundedness_on_missing_source="skip" if schema is None else "block",
                             log_decisions=log, max_retries=max_retries),
         toxicity_scanner=_toxicity(),
         groundedness_checker=_groundedness(),
@@ -158,3 +159,12 @@ def test_logging_does_not_change_decisions():
         on = _engine(log=True).validate(c, source=SOURCE)
         off = _engine(log=False).validate(c, source=SOURCE)
         assert (on.action, on.output) == (off.action, off.output)
+
+
+def test_empty_and_unverified_never_log_all_passed(caplog_info):
+    engine = _engine(schema=None)
+    engine.validate("   ")
+    engine.validate("Yes.", source=SOURCE)
+    empty, unverified = _lines(caplog_info)
+    assert empty["reason_codes"] == ["empty_response"]
+    assert unverified["reason_codes"] == ["groundedness_unverified"]

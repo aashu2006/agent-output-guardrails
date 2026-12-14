@@ -107,3 +107,32 @@ def test_non_mapping_file_is_rejected(tmp_path):
 def test_missing_file_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         PolicyConfig.from_yaml(tmp_path / "nope.yaml")
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"enabled": ["pii", "groundednes"]}, {"enabled": []}, {"pii_categories": ["emali"]},
+    {"toxicity_threshold": 1.2}, {"groundedness_threshold": -0.1},
+    {"groundedness_t_low": float("nan")}, {"toxicity_treshold": 0.5},
+])
+def test_invalid_policy_fails_at_construction(kwargs):
+    with pytest.raises(ValidationError):
+        PolicyConfig(**kwargs)
+
+
+def test_unknown_yaml_check(tmp_path):
+    with pytest.raises(ValidationError):
+        PolicyConfig.from_yaml(_write(tmp_path, "enabled: [pii, groundednes]"))
+
+
+def test_schema_only_needs_a_schema():
+    with pytest.raises(ValueError, match="requires a schema"):
+        GuardrailEngine(config=PolicyConfig(enabled=["schema"]))
+
+
+def test_selected_pii_categories_apply_to_text_and_json():
+    config = PolicyConfig(pii_categories=["email"])
+    for schema, answer in [(None, "a@example.com 9876543210"), (User, '{"name":"a@example.com 9876543210"}')]:
+        d = GuardrailEngine(schema, config).validate(answer)
+        assert d.action == Action.MODIFY
+        assert "[REDACTED_EMAIL] 9876543210" in d.output
+        assert d.metadata["checks"]["pii"]["status"] == "modified"

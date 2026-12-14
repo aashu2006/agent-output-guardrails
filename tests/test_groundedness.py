@@ -42,7 +42,7 @@ def test_no_source_skip_option_passes():
     scanner = GroundednessChecker(on_missing_source="skip")
     res = scanner.check("The Eiffel Tower is in Paris.", context={})
     assert res.passed is True
-    assert res.score == 1.0
+    assert res.score is None
     assert res.metadata["skipped"] == "no_source"
 
 
@@ -173,7 +173,7 @@ def test_metadata_never_contains_raw_claim_or_sentence_text():
 def test_metadata_has_no_text_when_all_sentences_skipped():
     scanner = GroundednessChecker(embedder=const_embedder(0.9), nli_classifier=const_nli(0.9))
     res = scanner.check("Hello there! I hope this helps.", {"source": "anything"})
-    assert res.passed is True
+    assert not res.passed and res.score is None and res.metadata["unverified"]
     assert "Hello" not in json.dumps(res.metadata)
     assert res.metadata["skipped_sentence_indices"] == [0, 1]
 

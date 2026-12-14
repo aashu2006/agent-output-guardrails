@@ -55,3 +55,16 @@ def test_latency_benchmark_p95_under_200ms():
 
     assert stats["sla_passed"] is True
     assert stats["p95_ms"] < 200.0  # Must comfortably satisfy <200ms SLA
+
+
+def test_cli_exits_nonzero_when_budget_missed(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["bench", "--core-only", "--requests", "3", "--target-p95", "0"])
+    with pytest.raises(SystemExit, match="1"):
+        latency_bench.main()
+
+
+def test_cli_requires_models_if_requested(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["bench", "--require-all"])
+    monkeypatch.setattr(latency_bench, "stage_available", lambda stage: (False, "missing"))
+    with pytest.raises(SystemExit, match="2"):
+        latency_bench.main()

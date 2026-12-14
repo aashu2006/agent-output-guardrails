@@ -408,7 +408,7 @@ _TALL = (
 PIPELINE_SVG = f'<div class="gd">{_WIDE}{_TALL}</div>'
 
 DECISION_LINES = [
-    ("Allowed", GREEN, "Every check passed. The answer goes out as is."),
+    ("Allowed", GREEN, "The policy allows the original answer. See which checks ran."),
     ("Redacted", AMBER, "Personal data is removed, then the answer goes out."),
     ("Retried", FG, f"Wrong shape, or a claim the source doesn't back. The model tries again, "
                     f"up to {MAX_RETRIES} times."),
@@ -422,7 +422,7 @@ DECISION_LINES = [
 # ---------------------------------------------------------------------------
 def _make_config(enabled: list[str]) -> PolicyConfig:
     # Source context is optional in this demo, so groundedness is skipped (not failed)
-    # when it is empty. The library default (JSON mode) is to fail closed.
+    # when it is empty. The library default is to fail closed.
     return PolicyConfig(
         enabled=enabled,
         groundedness_on_missing_source="skip",
@@ -575,12 +575,31 @@ def pii_phrase(found: dict) -> str:
     return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
+def check_status(name: str, check: dict) -> str:
+    """Older engines and saved Streamlit results predate the status field."""
+    if check.get("status"):
+        return check["status"]
+    if check.get("error"):
+        return "error"
+    counts = check.get("counts", {})
+    if name == "groundedness":
+        if counts.get("missing_source"):
+            return "unverified" if check.get("passed") is False else "skipped"
+        if not counts.get("claims_evaluated"):
+            return "unverified"
+    if name == "pii" and (counts.get("found") or counts.get("undeclared")):
+        return "modified"
+    return "passed" if check.get("passed") else "failed"
+
+
 def explain(d: Decision) -> tuple[str, str | None]:
     """(sentence, optional technical detail) for a decision."""
     checks = d.metadata.get("checks", {})
     reason = d.reason or ""
     again = d.action == Action.REASK
 
+    if d.metadata.get("empty_response"):
+        return "The answer was empty. Enter a response to check.", None
     if reason.startswith("internal error in provider"):
         return "The model couldn't be reached, so nothing was shown.", reason.split(": ", 1)[-1]
     if reason.startswith("internal error in "):
@@ -597,10 +616,15 @@ def explain(d: Decision) -> tuple[str, str | None]:
         if again:
             return "Doesn't match the schema. Asked again.", detail
         return "The answer doesn't match the schema.", detail
+    if d.action == Action.ALLOW:
+        passed = sum(check_status(name, c) == "passed" for name, c in checks.items())
+        return f"{plural(passed, 'check', 'checks')} passed.", None
     if "groundedness" in reason or reason.startswith("cannot verify against source"):
         g = checks.get("groundedness", {}).get("counts", {})
         if g.get("missing_source"):
             return "There's no source to check the answer against.", None
+        if g.get("unverified"):
+            return "Couldn’t verify any claims against the source.", "Try a complete factual sentence."
         n = g.get("ungrounded_count", 0)
         lead = plural(n, "claim isn't", "claims aren't") + " backed by the source"
         detail = (f"lowest support {g['score']:.2f}, needs {g.get('threshold')}"
@@ -610,8 +634,6 @@ def explain(d: Decision) -> tuple[str, str | None]:
         found = checks.get("pii", {}).get("counts", {}).get("found", {})
         return (f"Removed {pii_phrase(found)} before showing it." if found
                 else "Personal data was removed before showing it."), None
-    if d.action == Action.ALLOW:
-        return "Every check passed.", None
     return reason or "-", None
 
 
@@ -656,17 +678,20 @@ def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, s
             else:
                 rows.append(("✗", RED, label, value, f"Over the {limit} limit."))
         elif name == "groundedness":
-            if counts.get("missing_source"):
+            status = check_status(name, c)
+            if status == "unverified":
+                why = "No source given." if counts.get("missing_source") else "No claims could be checked."
+                rows.append(("!", AMBER, label, "unverified", why))
+                continue
+            if status == "skipped":
                 rows.append(("–", SUBTLE, label, "skipped", "No source given."))
                 continue
             total, bad = counts.get("claims_evaluated", 0), counts.get("ungrounded_count", 0)
             value = f"{score:.3f}" if score is not None else ""
-            if total == 0:
-                rows.append(("✓", GREEN, label, value, "No factual claims to check."))
-            elif c["passed"]:
+            if c["passed"]:
                 note = ("The claim is backed by the source." if total == 1
                         else f"All {total} claims are backed by the source.")
-                rows.append(("✓", GREEN, label, value, note))
+                rows.append(("✓", GREEN, label, f"{plural(total, 'claim', 'claims')} checked · {value}", note))
             else:
                 if total == 1:
                     sub = "The claim isn't backed by the source."
@@ -723,7 +748,10 @@ def checks_panel(d: Decision, free_text: bool) -> None:
                  f'<span class="v{num}">{esc(value)}</span></div>')
         if mark != "✓":  # passed checks show only name and value
             body += f'<div class="g-sub">{esc(sub)}</div>'
-    label("Checks")
+    checks = d.metadata["checks"]
+    evaluated = sum(check_status(name, c) in {"passed", "failed", "modified"}
+                    for name, c in checks.items())
+    label(f"Checks completed · {evaluated} of {len(ALL_CHECKS) - int(free_text)} applicable")
     html_block(f"<div>{body}</div>")
 
 
@@ -914,7 +942,7 @@ def offline_provider(schema: type[BaseModel] | None, source: str | None) -> Fake
 DEFAULTS = {
     "ask_prompt": ASK_EXAMPLES[0][1], "ask_source": "", "ask_rag": True,
     "ask_mode": FREE_TEXT, "ask_schema": INVOICE_SCHEMA,
-    "val_mode": FREE_TEXT, "val_response": VAL_EXAMPLES[0][1], "val_source": "",
+    "val_mode": FREE_TEXT, "val_response": VAL_EXAMPLES[1][1], "val_source": "",
     "val_schema": INVOICE_SCHEMA,
 }
 
@@ -1056,7 +1084,7 @@ def validate_section() -> None:
         if st.session_state.get("val_result"):
             render_validation(st.session_state["val_result"])
         else:
-            note("Pick an example or paste an answer, then press Check.")
+            note("Press Check to see the email and phone number removed, or choose another example.")
 
 
 # ---------------------------------------------------------------------------
@@ -1117,8 +1145,8 @@ html_block(
 for name, err in DISABLED.items():
     note(f"The {CHECK_NAMES[name].lower()} check is off because its model didn't load ({err}).", AMBER)
 
-tab_ask, tab_validate, tab_reask, tab_how = st.tabs(
-    ["Ask a model", "Check a response", "Retry demo", "How it works"])
+tab_validate, tab_ask, tab_reask, tab_how = st.tabs(
+    ["Check a response", "Ask a model", "Retry demo", "How it works"])
 
 with tab_ask:
     if _client is None:

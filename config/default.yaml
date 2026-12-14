@@ -7,7 +7,7 @@
 # Options: schema, pii, toxicity, groundedness
 enabled: [schema, pii]
 
-# Not wired into PIIScanner yet: every category is always scanned.
+# Categories to redact in responses. Retry prompts always scrub all categories.
 pii_categories: [email, phone, aadhaar, pan, card, ip]
 
 # Toxicity: block when the max toxic-sublabel probability is >= this.
@@ -19,7 +19,7 @@ groundedness_threshold: 0.7
 groundedness_t_low: 0.35
 
 # Groundedness enabled but no source given: "block" fails closed, "skip" passes.
-# (Free-text mode always skips groundedness when there is no source.)
+# Applies to both free text and JSON.
 groundedness_on_missing_source: block
 
 # Re-ask budget: at most max_retries + 1 provider calls per run().

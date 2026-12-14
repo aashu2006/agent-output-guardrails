@@ -85,11 +85,13 @@ def _normalize(text: str) -> tuple[str, list[int]]:
     return "".join(chars), index_map
 
 
-def _redact_text(text: str) -> tuple[str, dict[str, int]]:
+def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[str, dict[str, int]]:
     """Returns (sanitized_text, counts). Match on normalized copy -> overlap drop -> redact original."""
     norm, index_map = _normalize(text)
     spans = []  # (start, end, category) in normalized coordinates
     for category, pattern in PATTERNS.items():
+        if categories is not None and category not in categories:
+            continue
         for m in pattern.finditer(norm):
             if category == "card":
                 digits = re.sub(r"[ -]", "", m.group())
@@ -114,10 +116,10 @@ def _redact_text(text: str) -> tuple[str, dict[str, int]]:
         counts[cat] = counts.get(cat, 0) + 1
     return text, counts
 
-def _walk_and_redact(obj, counts):
+def _walk_and_redact(obj, counts, categories):
     """Parsed dict/list mein recursively ghus ke har string field (keys + values) saaf karo."""
     if isinstance(obj, str):
-        clean, c = _redact_text(obj)
+        clean, c = _redact_text(obj, categories)
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
         return clean
@@ -126,18 +128,23 @@ def _walk_and_redact(obj, counts):
         for k, v in obj.items():
             clean_k = k
             if isinstance(k, str):
-                clean_k, c_k = _redact_text(k)
+                clean_k, c_k = _redact_text(k, categories)
                 for cat, count in c_k.items():
                     counts[cat] = counts.get(cat, 0) + count
-            cleaned[clean_k] = _walk_and_redact(v, counts)
+            cleaned[clean_k] = _walk_and_redact(v, counts, categories)
         return cleaned
     if isinstance(obj, list):
-        return [_walk_and_redact(item, counts) for item in obj]
+        return [_walk_and_redact(item, counts, categories) for item in obj]
     return obj  # numbers, bools, None as-is
 
 
 class PIIScanner(Guardrail):
     name = "pii"
+
+    def __init__(self, categories: list[str] | None = None):
+        self.categories = frozenset(PATTERNS if categories is None else categories)
+        if not self.categories or self.categories.difference(PATTERNS):
+            raise ValueError("Expected one or more known PII categories")
 
     def _check(self, candidate: str, context: dict | None = None) -> GuardrailResult:
         ctx = context or {}
@@ -146,16 +153,16 @@ class PIIScanner(Guardrail):
 
         undeclared: dict[str, int] = {}
         if parsed is not None:
-            cleaned = _walk_and_redact(parsed, counts)
+            cleaned = _walk_and_redact(parsed, counts, self.categories)
             # prose outside a stripped code fence is never shipped, but it is still scanned
             outside = ctx.get("outside_text")
             if outside:
-                _, outside_counts = _redact_text(outside)
+                _, outside_counts = _redact_text(outside, self.categories)
                 for k, v in outside_counts.items():
                     counts[k] = counts.get(k, 0) + v
             # Whole raw answer too: PII in fields the schema does not declare is dropped
             # (never shipped) but reported. Raw minus declared+prose = what sat in undeclared fields.
-            _, raw_counts = _redact_text(candidate)
+            _, raw_counts = _redact_text(candidate, self.categories)
             for k, v in raw_counts.items():
                 extra = v - counts.get(k, 0)
                 if extra > 0:
@@ -163,7 +170,7 @@ class PIIScanner(Guardrail):
             transformed = json.dumps(cleaned) if counts or undeclared else None
         else:
             # fallback: raw text pe (schema ke bina standalone use)
-            cleaned_text, counts = _redact_text(candidate)
+            cleaned_text, counts = _redact_text(candidate, self.categories)
             transformed = cleaned_text if counts else None
 
         return GuardrailResult(
