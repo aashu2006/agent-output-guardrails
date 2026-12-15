@@ -1,4 +1,8 @@
 """Optional Streamlit integration test with local ML weights."""
+import html
+import json
+import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -14,16 +18,40 @@ def test_playground_validation_first(monkeypatch):
     app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
     ui = app_test.AppTest.from_file(str(app), default_timeout=60).run()
     assert not ui.exception
-    assert ui.tabs[0].label == "Check a response"
+    assert [tab.label for tab in ui.tabs] == [
+        "Check a response", "Ask a model", "Retry demo", "How it works",
+    ]
+    # AppTest bypasses hit-testing. Guard the desktop controls' stacking above the title.
+    markup = "\n".join(item.value for item in ui.markdown)
+    assert re.search(r"\.st-key-theme_bar\s*\{[^}]*z-index:\s*[1-9]\d*\s*;", markup)
+    assert 'href="https://github.com/aashu2006/agent-output-guardrails"' in markup
+
+    def result_text():
+        return " ".join(item.value for item in ui.tabs[0].markdown)
 
     def check():
         next(button for button in ui.button if button.label == "Check").click().run()
         assert not ui.exception
         return ui.session_state["val_result"]["decision"]
 
+    assert "What gets checked" in result_text()
+    assert "JSON shape" not in result_text()
+    assert "Offline demo" not in result_text()
+    assert any("Offline demo" in item.value for item in ui.tabs[1].markdown)
+    ui.radio(key="val_mode").set_value("JSON").run()
+    assert "JSON shape" in result_text()
+    ui.radio(key="val_mode").set_value("Free text").run()
+    assert ui.session_state["val_examples"] is True
+    assert len(ui.tabs[0].expander[0].button) == 6
     redacted = check()
+    assert "What gets checked" not in result_text()
+    assert ui.session_state["val_examples"] is False
     assert "[REDACTED_EMAIL]" in redacted.output
     assert redacted.metadata["checks"]["groundedness"]["status"] == "skipped"
+
+    assert "2 removed" in result_text() and "No source given" in result_text()
+    assert "JSON shape" not in result_text()
+    assert "elapsed" in result_text() and "Timings" not in result_text()
 
     # Simulate a result saved before the status field was introduced.
     def replay_legacy(decision, counts):
@@ -40,8 +68,12 @@ def test_playground_validation_first(monkeypatch):
     ui.text_area(key="val_source").set_value("Refunds take 7 days.")
     ui.text_area(key="val_response").set_value("90 days.")
     assert check().action.value == "block"
+    assert "Revise or remove unsupported claims" in result_text()
+    assert "Show your fallback" in result_text()
+    assert all(item.value != "Nothing. Blocked." for item in ui.tabs[0].code)
     ui.text_area(key="val_response").set_value("Yes.")
     assert check().metadata["checks"]["groundedness"]["status"] == "unverified"
+    assert "Try a complete factual sentence" in result_text()
     ui.text_area(key="val_response").set_value(" ")
     assert check().metadata["empty_response"] is True
 
@@ -53,24 +85,180 @@ def test_playground_validation_first(monkeypatch):
     )
     assert check().metadata["checks"]["toxicity"]["counts"]["implied_threat"]
 
+    assert "Remove it and check again" in result_text()
     install, snippet = ui.session_state["val_result"]["python_example"]
     assert ".[ml]" in install and "We know your address" not in snippet
-    example = next(item for item in ui.expander if item.label == "Use in Python")
+    example = next(item for item in ui.expander if item.label == "Use in your app")
     assert example in ui.tabs[0].expander
     assert all(example not in col.expander for col in ui.tabs[0].columns)
-    assert [(item.language, item.value) for item in example.code] == [
+    assert [tab.label for tab in example.tabs] == ["Python", "API", "cURL"]
+    assert [(item.language, item.value) for item in example.tabs[0].code] == [
         ("bash", install), ("python", snippet),
     ]
+
+    def http_payload():
+        panel = next(item for item in ui.expander if item.label == "Use in your app")
+        _, api, curl = panel.tabs
+        setup, endpoint, body = (item.value for item in api.code)
+        assert setup == curl.code[0].value and ".[api]" in setup
+        assert endpoint == "POST http://127.0.0.1:8000/v1/validate"
+        args = shlex.split(curl.code[1].value.replace("\\\n", ""))
+        assert args == ["curl", "-sS", endpoint.split()[1], "-H",
+                        "Content-Type: application/json", "--data-raw", body]
+        return json.loads(body)
+
+    assert http_payload() == {"candidate": "Email me at alex@example.com"}
     ui.text_area(key="val_source").set_value("This private source must stay out of the code.")
     check()
     _, snippet = ui.session_state["val_result"]["python_example"]
     assert "private source" not in snippet and "Refunds take 7 days." in snippet
 
+    assert http_payload() == {"candidate": "Email me at alex@example.com"}
     ui.button(key="val_ex_5").click().run()
     assert not ui.exception
+    payload = http_payload()
+    assert payload["schema"] == {"message": "str"}
+    assert json.loads(payload["candidate"]) == {"message": "Email me at alex@example.com"}
     _, snippet = ui.session_state["val_result"]["python_example"]
     assert "build_model" in snippet and "customer" in snippet
+    assert ui.session_state["val_examples"] is False
+    assert "Invalid JSON near character 43" in result_text()
+    assert "Use double quotes" in result_text() and "Timings" in result_text()
+    assert "not run" in result_text()
+
+    ui.text_area(key="val_response").set_value('{"customer":"demo@example.com"}')
+    assert check().action.value == "block"
+    assert "1 found" in result_text() and "1 removed" not in result_text()
+    assert "demo@example.com" not in result_text()
+    assert check().action.value == "block"
+    assert "Check required fields and value types" in result_text()
+
+    ui.text_area(key="val_response").set_value(
+        '{"customer":"Demo","amount":1,"paid":true,"extra":"demo@example.com"}'
+    )
+    assert check().action.value == "modify"
+    assert "fields outside the schema" in result_text()
+    assert "1 removed" in result_text() and "demo@example.com" not in result_text()
+
+    ui.radio(key="val_mode").set_value("Free text").run()
+    assert not ui.exception
+    assert "val_result" not in ui.session_state
+    assert not any(item.label == "Use in your app" for item in ui.expander)
+
+    ui.button(key="val_ex_5").click().run()
     ui.text_area(key="val_schema").set_value("{")
     next(button for button in ui.button if button.label == "Check").click().run()
     assert not ui.exception
-    assert not any(item.label == "Use in Python" for item in ui.expander)
+    assert not any(item.label == "Use in your app" for item in ui.expander)
+
+
+def test_retry_highlight_tracks_the_selected_demo(monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    app_test = pytest.importorskip("streamlit.testing.v1")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
+    ui = app_test.AppTest.from_file(str(app), default_timeout=60).run()
+
+    def highlighted():
+        assert not ui.exception
+        return [name for name in ("fixed", "broken")
+                if ui.button(key=f"retry_{name}").proto.type == "primary"]
+
+    assert highlighted() == []
+    for name, action, attempts in [("broken", "block", 3), ("fixed", "allow", 2), ("broken", "block", 3)]:
+        ui.button(key=f"retry_{name}").click().run()
+        assert highlighted() == [name]
+        result = ui.session_state["reask_result"]
+        assert result["final"].action.value == action
+        assert len(result["attempts"]) == attempts
+
+    ui.button(key="theme_dark").click().run()
+    assert ui.session_state["theme"] == "dark"
+    assert highlighted() == ["broken"]
+    ui.button(key="theme_light").click().run()
+    assert ui.session_state["theme"] == "light"
+    assert highlighted() == ["broken"]
+
+
+def test_unavailable_source_check_is_visible_but_not_offered(monkeypatch):
+    pytest.importorskip("torch")
+    st = pytest.importorskip("streamlit")
+    app_test = pytest.importorskip("streamlit.testing.v1")
+    from guardrails.checks.groundedness import GroundednessChecker
+
+    def unavailable(self):
+        raise RuntimeError("offline test")
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(GroundednessChecker, "_get_embedder", unavailable)
+    app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
+    st.cache_resource.clear()
+    try:
+        ui = app_test.AppTest.from_file(str(app), default_timeout=60).run()
+        assert not ui.exception
+        assert ui.text_area(key="val_source").disabled
+        assert any("Source check unavailable" in item.value for item in ui.markdown)
+        assert not any("Add a source" in item.value for item in ui.tabs[0].markdown)
+        ui.button(key="val_ex_3").click().run()
+        assert not ui.exception
+        assert "groundedness" not in ui.session_state["val_result"]["decision"].metadata["checks"]
+        assert any("Its model didn't load" in html.unescape(item.value) for item in ui.tabs[0].markdown)
+    finally:
+        st.cache_resource.clear()
+
+
+def test_offline_examples_and_text_header(monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    app_test = pytest.importorskip("streamlit.testing.v1")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
+    ui = app_test.AppTest.from_file(str(app), default_timeout=60).run()
+    assert not ui.exception
+    assert any(item.value == '<h1 class="g-title">agent output guardrails</h1>' for item in ui.markdown)
+    assert not ui.tabs[1].text_area
+    how = " ".join(item.value for item in ui.tabs[3].markdown)
+    assert "runs once" in how and "up to 2 retries" in how
+    assert "Without a source" in how
+    assert ui.session_state["offline_menu"]
+    for i, (action, attempts) in enumerate([
+        ("allow", 1), ("modify", 1), ("allow", 1), ("allow", 2), ("block", 3), ("allow", 1),
+    ]):
+        ui.button(key=f"offline_{i}").click().run()
+        assert not ui.exception
+        assert not ui.session_state["offline_menu"]
+        assert ui.button(key=f"offline_{i}").proto.type == "primary"
+        result = ui.session_state["offline_result"]
+        assert result["final"].action.value == action
+        assert len(result["attempts"]) == attempts
+        assert result["free_text"] == (i != 5)
+    ui.button(key="theme_dark").click().run()
+    assert ui.session_state["offline_index"] == 5
+    assert ui.session_state["offline_result"]["final"].action.value == "allow"
+
+
+def test_live_prompt_controls_with_fake_client(monkeypatch):
+    pytest.importorskip("torch")
+    st = pytest.importorskip("streamlit")
+    app_test = pytest.importorskip("streamlit.testing.v1")
+    from guardrails.providers import GeminiProvider
+
+    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-test-key")
+    monkeypatch.setattr(GeminiProvider, "make_client", staticmethod(lambda *args, **kwargs: object()))
+    monkeypatch.setattr(GeminiProvider, "complete", lambda *args, **kwargs: "Paris is the capital of France.")
+    app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
+    st.cache_resource.clear()
+    try:
+        ui = app_test.AppTest.from_file(str(app), default_timeout=60).run()
+        assert not ui.exception
+        assert ui.text_area(key="ask_prompt").value
+        next(button for button in ui.button if button.label == "Ask").click().run()
+        assert not ui.exception
+        assert ui.session_state["ask_result"]["final"].action.value == "allow"
+        ui.button(key="ask_ex_5").click().run()
+        assert not ui.exception
+        assert "ask_result" not in ui.session_state
+        assert ui.text_area(key="ask_schema").value
+    finally:
+        st.cache_resource.clear()
