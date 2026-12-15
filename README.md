@@ -1,68 +1,36 @@
-# agent output guardrails
+### agent output guardrails
 
 I check AI replies before users see them. I redact personal data, validate JSON and flag toxic or unsupported answers.
 
-[Playground](https://agent-output-guardrails.streamlit.app) · [API](docs/API.md) · [Results](docs/RESULTS.md) · [Changelog](CHANGELOG.md) · [Apache 2.0](LICENSE)
+[Playground](https://agent-output-guardrails.streamlit.app) · [PyPI](https://pypi.org/project/agent-output-guardrails/) · [Docs](docs/README.md)
 
-## Try it in your app
+**Try it in your app**
 
-From this checkout, use Python 3.10+ in a virtual environment. No API key or model download needed.
+Python 3.10+ · No API key or model download needed.
 
 ```bash
-python -m pip install .
+python -m pip install agent-output-guardrails
 ```
 
 ```python
 from agent_output_guardrails import GuardrailEngine
 
 with GuardrailEngine() as engine:
-    for reply in ["Your refund is on its way.", "Email alex@example.com", ""]:
-        decision = engine.validate(reply)
-        safe_reply = decision.output if decision.output is not None else "Answer unavailable."
-        print(decision.action.value, safe_reply)
+    decision = engine.validate("Email alex@example.com")
+
+print(decision.output if decision.output is not None else "Answer unavailable.")
 ```
 
 ```text
-allow Your refund is on its way.
-modify Email [REDACTED_EMAIL]
-block Answer unavailable.
+Email [REDACTED_EMAIL]
 ```
 
-Replace the sample replies with your model output. Reuse one engine and send `safe_reply` to the user. If validation fails, keep the fallback.
+**Pick your checks**
 
-Try [structured replies](examples/quickstart.py) with `python examples/quickstart.py`.
+- Redact personal data by default.
+- Validate [JSON replies](examples/quickstart.py) with Pydantic.
+- [Enable ML](docs/README.md#enable-ml) to flag toxicity or check claims against a source.
 
-## Pick your checks
-
-- **Personal data** is redacted by default. [See all 11 categories](config/default.yaml).
-- **JSON** validation runs when you pass a Pydantic model as `schema`. [Example](examples/quickstart.py)
-- **Toxicity and source checks** need `python -m pip install ".[ml]"`. Models download on first use. When source checking is enabled, a missing source blocks the reply by default. The playground skips that check.
-
-After a [playground](https://agent-output-guardrails.streamlit.app) check, open **Use in your app**. Python uses your checks and schema. API and cURL use sample data with the default local server.
-
-## Use HTTP
-
-From the repo root, run
-
-```bash
-python -m pip install ".[api]"
-python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log
-```
-
-Keep it on localhost. The API has no authentication. [Try it](http://127.0.0.1:8000/docs) · [Examples and settings](docs/API.md)
-
-## Run the checks
-
-```bash
-python -m pip install -e ".[dev,api]"
-python -m pytest -q
-python -m benchmarks.latency_bench --core-only --requests 100 --target-p95 5
-
-# With cached models
-HF_HUB_OFFLINE=1 python -m pytest -q --run-slow
-HF_HUB_OFFLINE=1 python -m benchmarks.latency_bench --require-all --requests 100 --target-p95 50
-```
-
-[How it works](docs/HLD.md) · [Technical reference](docs/LLD.md) · [Versions, licenses and releases](docs/RELEASE.md)
+[**Use HTTP**](docs/API.md) · [**Run the checks**](docs/README.md#run-the-checks)
 
 ![Orange cat swatting a bug](docs/cat.gif)

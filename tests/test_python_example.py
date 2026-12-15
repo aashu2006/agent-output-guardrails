@@ -1,5 +1,6 @@
 """Execute snippets built from synthetic fixtures only."""
 import json
+import re
 import runpy
 import subprocess
 import sys
@@ -86,3 +87,13 @@ with GuardrailEngine() as engine:
     assert engine.validate('Hello').output == 'Hello'
 """
     subprocess.run([sys.executable, "-I", "-c", code, str(src)], cwd=tmp_path, check=True)
+
+
+def test_playground_pins_sdk_with_current_import_name():
+    # A moving Git ref can leave Cloud using a cached pre-rename installation.
+    path = Path(__file__).resolve().parents[1] / "deploy/streamlit/requirements.txt"
+    sdk = [line for line in path.read_text().splitlines() if line.startswith("agent-output-guardrails")]
+    assert len(sdk) == 1
+    match = re.fullmatch(r"agent-output-guardrails\[([^]]+)\]==(\d+)\.\d+\.\d+", sdk[0])
+    assert match and int(match[2]) >= 2
+    assert {"ml", "llm"} <= set(match[1].split(","))
