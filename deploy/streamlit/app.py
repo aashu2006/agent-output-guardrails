@@ -27,6 +27,7 @@ torch.set_num_threads(1)
 
 import html  # noqa: E402
 import json  # noqa: E402
+import shlex  # noqa: E402
 import time  # noqa: E402
 from collections.abc import Callable  # noqa: E402
 from functools import lru_cache  # noqa: E402
@@ -40,7 +41,7 @@ from guardrails import (  # noqa: E402
 )
 from python_example import python_example  # noqa: E402
 from guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
-from guardrails.schema_builder import SchemaSpecError, build_model, sample_instance  # noqa: E402
+from guardrails.schema_builder import SchemaSpecError, build_model  # noqa: E402
 
 REPO_URL = "https://github.com/aashu2006/agent-output-guardrails"
 
@@ -119,10 +120,10 @@ GREEN, AMBER, RED = "var(--green)", "var(--amber)", "var(--red)"
 PALETTES = {
     # Dark: Split-it-Wise, the values the app has always used.
     "dark": {
-        "bg": "#0b0b0b", "fg": "#ededed", "muted": "#8f8f8f", "subtle": "#7a7a7a",
+        "bg": "#0b0b0b", "fg": "#ededed", "muted": "#8f8f8f", "subtle": "#939393",
         "hairline": "#1c1c1c", "border": "#2a2a2a", "surface": "#141414", "card": "transparent",
         "hover": "#1f1f1f", "pressed": "#2a2a2a", "track": "#141414", "bar-model": "#3d3d3d",
-        "radio-dot": "#ffffff", "tip": "rgba(237, 237, 237, .6)", "tabline": "rgba(42, 42, 42, .45)",
+        "radio-dot": "#0b0b0b", "tip": "rgba(237, 237, 237, .6)", "tabline": "rgba(42, 42, 42, .45)",
         "green": "#7fd19a", "amber": "#e5bf7a", "red": "#f2867a",
         "ink": "#a3a3a3", "grid": "#222222",
     },
@@ -173,7 +174,7 @@ PII_NAMES = {
 CSS = """
 <style>
 :root {
-  --accent: #e08a68;
+  --accent: var(--ink);
   --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --sans: Verdana, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
@@ -183,39 +184,35 @@ html, body { background: var(--bg); }
 [data-testid="stHeader"] { background: transparent; }
 /* Text colour for Streamlit's own elements; zero-specificity so the g-* classes below still win. */
 .stApp :where(p, label, summary, li, textarea) { color: var(--fg); }
-.stApp :where(*:not([data-testid*="Icon"]):not(.g-emoji)) { font-family: var(--sans) !important; }
+.stApp :where(*:not([data-testid*="Icon"])) { font-family: var(--sans) !important; }
 .stApp [data-testid="stCode"] *, .stApp .num, .stApp .st-key-ask_schema textarea,
 .stApp .st-key-val_schema textarea { font-family: var(--mono) !important; }
 .stApp p, .stApp li, .stApp label, .stApp button, .stApp textarea, .stApp summary,
 [data-testid="stStatusWidget"] { font-size: 14px; line-height: 1.55; }
 [data-testid="stMainBlockContainer"] { max-width: 1000px; padding: 3rem 1.5rem 4rem; }
-.g-title { font-family: var(--sans); font-weight: 400; font-size: 34px; line-height: 1.15;
-           letter-spacing: -.02em; color: var(--fg); margin: 0 0 10px; display: flex; flex-wrap: wrap;
-           align-items: baseline; gap: 0 12px; }
-.g-emoji { font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-           font-size: 26px; letter-spacing: 2px; display: inline-block; transform-origin: 50% 90%; }
-/* One small salute when the page loads; nothing for people who prefer less motion. */
-@media (prefers-reduced-motion: no-preference) {
-  .g-emoji { animation: g-salute 1.4s ease-in-out .4s 2; }
-}
-@keyframes g-salute { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-8deg); } 60% { transform: rotate(5deg); } }
-.g-lede { color: var(--muted); font-size: 14px !important; line-height: 1.55; max-width: 620px; margin: 0 0 8px; }
+.stApp h1.g-title { padding: 0 0 18px !important; font: 400 32px/1.2 var(--sans); letter-spacing: -.035em;
+  color: var(--fg); margin: 0 !important; }
+.stApp .g-lede { color: var(--muted); font-size: 15px; margin: 0 0 18px; text-wrap: pretty; }
+.g-guide { margin: 18px 0 0; }
+.g-guide > div { padding: 12px 0; border-top: 1px solid var(--border); }
+.g-guide > div:last-child { padding-bottom: 0; }
+.g-guide dd { color: var(--muted); margin: 3px 0 0; }
 .g-meta { font-size: 12px; color: var(--subtle); margin: 0 0 6px; overflow-wrap: anywhere; }
 .g-meta .i, .g-attempt .meta .i { white-space: nowrap; }
-.g-meta a, .g-meta a:visited { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-.g-meta a:hover { color: var(--fg); }
 .g-label { font-size: 12px; color: var(--subtle); margin: 22px 0 8px; }
 .g-note { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 4px 0 12px; overflow-wrap: anywhere; }
 .g-decision { border: 1px solid var(--border); border-radius: 6px; padding: 16px 18px; margin: 0 0 10px; background: var(--card); }
+.g-decision .verdict { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.g-decision .elapsed { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .g-decision .word { font-size: 26px; font-weight: 500; letter-spacing: -.01em; line-height: 1.2; }
 .g-decision .why { color: var(--fg); font-size: 14px; line-height: 1.55; margin-top: 6px; overflow-wrap: anywhere; }
 .g-detail { font-size: 12px; color: var(--subtle); margin-top: 6px; overflow-wrap: anywhere; }
 .g-row { display: flex; align-items: baseline; gap: 10px; font-size: 14px; padding: 5px 0; }
 .g-row + .g-sub { margin-top: -4px; }
 .g-row .mark { flex: 0 0 12px; text-align: center; }
-.g-row .k { color: var(--fg); white-space: nowrap; }
+.g-row .k { color: var(--fg); min-width: 0; }
 .g-row .dots { flex: 1 1 auto; min-width: 12px; border-bottom: 1px dotted var(--border); transform: translateY(-4px); }
-.g-row .v { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.g-row .v { color: var(--muted); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .g-row .v.num { font-size: 13px; }
 .g-sub { color: var(--subtle); font-size: 14px; padding: 0 0 7px 22px; line-height: 1.55; overflow-wrap: anywhere; }
 .g-attempt { border-top: 1px solid var(--hairline); padding: 10px 0; }
@@ -233,21 +230,24 @@ html, body { background: var(--bg); }
 .g-bar .f.model { background: var(--bar-model); }
 .g-bar .v { flex: 0 0 4.4rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .g-loading { border: 1px solid var(--border); border-radius: 6px; padding: 22px 18px; color: var(--muted); font-size: 14px; background: var(--card); }
-/* Buttons: Split-it-Wise outline; the main one sits on the raised surface with the accent edge. */
-[data-testid^="stBaseButton"]:not([data-testid$="elementToolbar"]):not([data-testid$="tertiary"]) { font-size: 14px; border: 1px solid var(--border) !important;
-  background: transparent !important; color: var(--fg) !important; border-radius: 6px !important; box-shadow: none !important;
+/* Keep secondary actions quiet and make the primary action easy to spot. */
+.stApp button:where([data-testid^="stBaseButton"]:not([data-testid$="elementToolbar"], [data-testid$="tertiary"])) {
+  font-size: 14px; border: 1px solid var(--border) !important; background: transparent !important;
+  color: var(--fg) !important; border-radius: 6px !important; box-shadow: none !important;
   transition: background-color .15s, border-color .15s; }
 [data-testid^="stBaseButton"] p { font-size: 14px; }
-[data-testid^="stBaseButton"]:not([data-testid$="elementToolbar"]):not([data-testid$="tertiary"]):hover { border-color: var(--subtle) !important; background: var(--hover) !important; }
-[data-testid^="stBaseButton"]:not([data-testid$="elementToolbar"]):not([data-testid$="tertiary"]):active { background: var(--pressed) !important; }
-button[data-testid="stBaseButton-primaryFormSubmit"]:not([data-testid$="tertiary"]):not([data-testid$="elementToolbar"]),
-button[data-testid="stBaseButton-primary"]:not([data-testid$="tertiary"]):not([data-testid$="elementToolbar"]) {
-  background: var(--surface) !important; border-color: var(--accent) !important; }
-button[data-testid="stBaseButton-primaryFormSubmit"][data-testid] { min-height: 46px; justify-content: space-between !important;
+.stApp button[data-testid^="stBaseButton-secondary"]:hover {
+  border-color: var(--subtle) !important; background: var(--hover) !important; }
+.stApp button[data-testid^="stBaseButton-secondary"]:active { background: var(--pressed) !important; }
+.stApp button[data-testid^="stBaseButton-primary"] {
+  background: var(--fg) !important; color: var(--bg) !important; border-color: var(--fg) !important; }
+.stApp button[data-testid^="stBaseButton-primary"] p { color: var(--bg) !important; }
+.stApp button[data-testid^="stBaseButton-primary"]:hover { background: var(--ink) !important; }
+.stApp button[data-testid="stBaseButton-primaryFormSubmit"] { min-height: 46px; justify-content: space-between !important;
   padding: 0 16px !important; }
 [data-testid="stBaseButton-primaryFormSubmit"] > * { flex: 1 1 auto; justify-content: flex-start; text-align: left; }
 [data-testid="stBaseButton-primaryFormSubmit"] p { text-align: left; }
-[data-testid="stBaseButton-primaryFormSubmit"]::after { content: "\\2192"; color: var(--muted); }
+[data-testid="stBaseButton-primaryFormSubmit"]::after { content: "\\2192"; color: var(--bg); }
 button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent) !important; outline-offset: 2px; }
 /* Text boxes: one focus cue only, the border turns the accent (no outline, no white ring). */
@@ -266,7 +266,7 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
 [data-testid="stCheckbox"] label > div:nth-child(2) svg,
 [data-testid="stCheckbox"] label > div:nth-child(2) polyline { stroke: var(--fg) !important; color: var(--fg) !important; }
 /* Radios: selected = filled ink circle with a paper dot; unselected = outlined. */
-[data-testid="stRadioOption"] > div > div:first-child { background: var(--bg) !important; border-color: var(--border) !important; }
+[data-testid="stRadioOption"] > div > div:first-child { background: var(--bg) !important; border-color: var(--subtle) !important; }
 [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child { background: var(--fg) !important;
   border-color: var(--fg) !important; }
 [data-testid="stRadioOption"][data-selected="true"] > div > div:first-child > div { background: var(--radio-dot) !important; }
@@ -275,29 +275,36 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
 [data-testid="stTooltipIcon"] svg { stroke: var(--tip) !important; color: var(--tip) !important; }
 [data-testid="stExpander"] summary p { font-size: 14px; }
 [data-testid="stExpander"] details { border-color: var(--border); border-radius: 6px; background: transparent; }
-[data-testid="stExpander"] summary { color: var(--fg); }
+[data-testid="stExpander"] summary { color: var(--fg); background: var(--card) !important; }
 [data-testid="stExpanderIconCheck"] { color: var(--green) !important; }
 [data-testid="stExpanderIconError"] { color: var(--red) !important; }
 [data-testid="stCode"] pre { border: 1px solid var(--hairline); background: var(--surface) !important; }
 [data-testid="stCode"] pre, [data-testid="stCode"] code { color: var(--fg) !important; }
-.st-key-val_python { padding-top: 1rem; }
-.st-key-val_python summary { background: var(--card) !important; }
-.st-key-val_python summary:hover { background: var(--surface) !important; }
-.st-key-val_python summary + div { border-top-color: var(--border) !important; }
-.st-key-val_python .token { color: var(--fg) !important; }
-.st-key-val_python .token.keyword, .st-key-val_python .token.builtin { color: var(--red) !important; }
-.st-key-val_python .token.string { color: var(--green) !important; }
-.st-key-val_python .token.comment { color: var(--muted) !important; }
-/* Theme toggle, top right: two text buttons, "Light · Dark". */
-[data-testid="stMainBlockContainer"] { position: relative; }
-.st-key-theme_bar { position: absolute; top: 3rem; right: 1.5rem; width: auto !important; z-index: 5;
+.st-key-val_integration { padding-top: 1rem; }
+.st-key-val_integration a[href] { color: var(--fg) !important; text-underline-offset: 3px; }
+.st-key-val_examples { padding-top: 0.75rem; }
+[data-testid="stExpander"] summary:hover { background: var(--surface) !important; }
+[data-testid="stExpander"] summary + div { border-top-color: var(--border) !important; }
+.st-key-val_integration .token { color: var(--fg) !important; }
+.st-key-val_integration .token.keyword, .st-key-val_integration .token.builtin { color: var(--red) !important; }
+.st-key-val_integration .token.string { color: var(--green) !important; }
+.st-key-val_integration .token.comment { color: var(--muted) !important; }
+/* Keep the repository link and display controls together. */
+.st-key-masthead { position: relative; }
+/* The full-width title renders after the controls. Keep it behind their click targets. */
+.st-key-theme_bar { position: absolute; z-index: 1; top: 0; right: 0; width: auto !important;
   align-items: center; gap: 0 !important; }
 .st-key-theme_bar > div { width: auto !important; flex: 0 0 auto !important; }
-.st-key-theme_bar .sep { color: var(--subtle); font-size: 14px; padding: 0 8px; }
-.st-key-theme_bar button { min-height: 0 !important; padding: 0 2px !important; border: none !important;
+.st-key-theme_bar a[href] { color: var(--fg) !important; text-decoration: none;
+  padding: 6px 16px 6px 0; margin-right: 10px; border-right: 1px solid var(--border); }
+.st-key-theme_bar button { min-height: 44px !important; padding: 0 6px !important; border: none !important;
   background: none !important; box-shadow: none !important; }
-.st-key-theme_bar button p { color: var(--muted) !important; font-size: 14px; }
-.st-key-theme_bar button:hover p { color: var(--fg) !important; text-decoration: underline; text-underline-offset: 3px; }
+.st-key-theme_bar button p { color: var(--muted) !important; }
+.st-key-theme_bar button:hover p, .st-key-theme_bar a[href]:hover {
+  color: var(--fg) !important; text-decoration: underline; text-underline-offset: 4px; }
+[data-testid="stTabs"] [role="tablist"] { column-gap: 24px; }
+[data-testid="stTabs"] [role="tab"] { min-height: 44px; }
+[data-testid="stTabs"] [role="tab"][aria-selected="false"] p { color: var(--muted); }
 /* How it works: the diagram on dotted paper, and one line per decision. */
 .gd { border: 1px solid var(--border); border-radius: 6px; background: var(--card); overflow: hidden; margin: 4px 0 18px; }
 .gd svg { display: block; width: 100%; height: auto; }
@@ -312,39 +319,42 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
 .gd text.w { font-weight: 500; }
 .gd .w-allow { fill: var(--green); } .gd .w-mod { fill: var(--amber); }
 .gd .w-reask { fill: var(--fg); } .gd .w-block { fill: var(--red); }
-.g-legend { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; max-width: 840px; }
-.g-legend .w { font-weight: 500; }
-.g-legend .d { color: var(--muted); }
+.g-legend { margin: 0; }
+.g-legend > div { display: grid; grid-template-columns: 7rem 1fr; gap: 12px;
+  padding: 12px 0; border-top: 1px solid var(--border); }
+.g-legend dt { font-weight: 500; }
+.g-legend dd { color: var(--muted); margin: 0; }
+.st-key-offline_examples button { min-height: 44px; }
 [data-testid="stWidgetLabel"] p { font-size: 14px; color: var(--fg); }
-@media (max-width: 760px) {
+@media (max-width: 840px) {
   .gd .wide { display: none; }
   .gd .tall { display: block; max-width: 420px; margin: 0 auto; }
 }
 @media (max-width: 640px) {
-  [data-testid="stMainBlockContainer"] { padding: 1.6rem 1rem 3rem; }
-  .st-key-theme_bar { position: static; margin-bottom: 4px; }
+  [data-testid="stMainBlockContainer"] { padding: 0.5rem 1rem 3rem; }
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-val_examples) { gap: 1rem !important; }
+  .st-key-theme_bar { position: static; margin-bottom: 6px; }
   [data-testid="stLayoutWrapper"]:has(> .st-key-theme_bar) { align-self: flex-end; }
-  /* Four tabs don't fit in one row on a phone: wrap instead of a hidden, scrolled fourth tab. */
-  [data-testid="stTabs"] [role="tablist"] { flex-wrap: wrap; row-gap: 2px; overflow: visible !important; }
-  .g-legend { grid-template-columns: 1fr; gap: 0; }
-  .g-legend .d { margin-bottom: 8px; }
-  .g-title { font-size: 24px; gap: 0 8px; }
-  .g-emoji { font-size: 19px; letter-spacing: 1px; }
+  /* Keep every tab reachable, even with large text. */
+  [data-testid="stBaseButton-secondary"], [data-testid="stExpander"] summary { min-height: 44px; }
+  [data-testid="stTab"] p { font-size: 13px; }
+  [data-testid="stTextAreaRootElement"] textarea { font-size: 16px; }
+  [data-testid="stTabs"] [role="tablist"] { flex-wrap: wrap; gap: 2px 12px; overflow: visible !important; }
+  [data-testid="stTabs"] [role="tablist"] > [role="tab"] { flex: 1 0 40%; justify-content: center; }
+  .st-key-val_integration [data-testid="stTabs"] [role="tablist"] > [role="tab"] { flex: 1 0 auto; }
+  .g-legend > div { grid-template-columns: 1fr; gap: 4px; }
+  .stApp h1.g-title { font-size: clamp(19px, 6vw, 24px); }
+  .stApp .g-lede { font-size: 14px; margin-bottom: 8px; }
   .g-bar .l { flex-basis: 5.2rem; }
 }
 </style>
 """
 
 def _svg_defs(k: str) -> str:
-    """Dotted paper, a slight hand-drawn wobble for lines only (text stays crisp), arrowheads.
-    Ids are per SVG: a filter inside a display:none SVG does not render in the other one."""
+    """Keep marker and pattern IDs distinct for the wide and narrow diagrams."""
     return (
         f'<defs><pattern id="gd-grid-{k}" width="16" height="16" patternUnits="userSpaceOnUse">'
         '<circle class="dot" cx="1" cy="1" r="0.9"/></pattern>'
-        f'<filter id="gd-rough-{k}" x="-5%" y="-5%" width="110%" height="110%">'
-        '<feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/>'
-        '<feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G"/>'
-        '</filter>'
         f'<marker id="gd-arr-{k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
         'orient="auto-start-reverse"><path class="head" d="M2 1.5 L9 5 L2 8.5"/></marker></defs>'
         f'<rect width="100%" height="100%" fill="url(#gd-grid-{k})"/>'
@@ -357,15 +367,15 @@ def _svg_ink(k: str, boxes: list[tuple], arrows: list[str], lines: list[str], lo
     marked = "".join(f'<path class="ln" d="{d}" marker-end="url(#gd-arr-{k})"/>' for d in arrows)
     plain = "".join(f'<path class="ln" d="{d}"/>' for d in lines)
     back = f'<path class="ln loop" d="{loop}" marker-end="url(#gd-arr-{k})"/>'
-    return f'<g filter="url(#gd-rough-{k})">{rects}{plain}{marked}{back}</g>'
+    return rects + plain + marked + back
 
 
 _OUTCOMES = [("Allowed", "w-allow"), ("Redacted", "w-mod"), ("Retried", "w-reask"), ("Blocked", "w-block")]
 
 # Wide: left to right. The three checks run at the same time, so they sit in parallel.
 _WIDE = (
-    '<svg class="wide" viewBox="0 0 960 290" role="img" aria-label="Pipeline: model answer, schema, '
-    'three checks at the same time, policy, then allowed, redacted, retried or blocked.">'
+    '<svg class="wide" viewBox="0 0 960 290" role="img" aria-label="Check the reply against a schema for JSON, then run enabled checks for '
+    'personal data, toxicity and source support. The policy allows, redacts, retries or blocks.">'
     + _svg_defs("w")
     + _svg_ink(
         "w",
@@ -382,18 +392,18 @@ _WIDE = (
     + '<text class="lbl" x="228" y="170" text-anchor="middle">JSON only</text>'
     + '<text x="420" y="65" text-anchor="middle">Personal data</text>'
     + '<text x="420" y="135" text-anchor="middle">Toxic language</text>'
-    + '<text x="420" y="205" text-anchor="middle">Backed by the source</text>'
+    + '<text x="420" y="205" text-anchor="middle">Source support</text>'
     + '<text x="614" y="135" text-anchor="middle">Policy</text>'
     + "".join(f'<text class="w {c}" x="730" y="{y}">{w}</text>'
               for (w, c), y in zip(_OUTCOMES, (65, 110, 155, 200)))
-    + '<text class="lbl" x="450" y="256" text-anchor="middle">ask again, max 2</text>'
+    + f'<text class="lbl" x="450" y="256" text-anchor="middle">up to {MAX_RETRIES} retries</text>'
     + "</svg>"
 )
 
 # Tall: top to bottom for phones; the three checks sit side by side.
 _TALL = (
-    '<svg class="tall" viewBox="0 0 360 430" role="img" aria-label="Pipeline: model answer, schema, '
-    'three checks at the same time, policy, then allowed, redacted, retried or blocked.">'
+    '<svg class="tall" viewBox="0 0 360 430" role="img" aria-label="Check the reply against a schema for JSON, then run enabled checks for '
+    'personal data, toxicity and source support. The policy allows, redacts, retries or blocks.">'
     + _svg_defs("t")
     + _svg_ink(
         "t",
@@ -411,23 +421,21 @@ _TALL = (
     + "".join(f'<text x="{x}" text-anchor="middle"><tspan x="{x}" y="190">{a}</tspan>'
               f'<tspan x="{x}" y="208">{b}</tspan></text>'
               for x, a, b in ((71, "Personal", "data"), (180, "Toxic", "language"),
-                              (289, "Backed by", "the source")))
+                              (289, "Source", "support")))
     + '<text x="180" y="287" text-anchor="middle">Policy</text>'
     + "".join(f'<text class="w {c}" x="{x}" y="352" text-anchor="middle">{w}</text>'
               for (w, c), x in zip(_OUTCOMES, (45, 135, 225, 315)))
-    + '<text class="lbl" x="288" y="418" text-anchor="middle">ask again, max 2</text>'
+    + f'<text class="lbl" x="288" y="418" text-anchor="middle">up to {MAX_RETRIES} retries</text>'
     + "</svg>"
 )
 
 PIPELINE_SVG = f'<div class="gd">{_WIDE}{_TALL}</div>'
 
 DECISION_LINES = [
-    ("Allowed", GREEN, "The policy allows the original answer. See which checks ran."),
-    ("Redacted", AMBER, "Personal data is removed, then the answer goes out."),
-    ("Retried", FG, f"Wrong shape, or a claim the source doesn't back. The model tries again, "
-                    f"up to {MAX_RETRIES} times."),
-    ("Blocked", RED, f"Toxic, still wrong after {MAX_RETRIES} retries, or a check couldn't run. "
-                     "Nothing goes out."),
+    ("Allowed", GREEN, "Use the returned reply. Check the results for skipped checks."),
+    ("Redacted", AMBER, "Use the cleaned reply. Personal data has been removed."),
+    ("Retried", FG, f"The model gets up to {MAX_RETRIES} more tries to fix JSON or unsupported claims."),
+    ("Blocked", RED, "No reply is returned. Show a fallback, even if a check failed to run."),
 ]
 
 
@@ -499,11 +507,11 @@ def load_gemini_client() -> tuple[Any, str | None]:
     (cache_resource would hash it into the cache key)."""
     key = _api_key()
     if not key:
-        return None, "No GEMINI_API_KEY found"
+        return None, "Set GEMINI_API_KEY in Streamlit secrets or your environment to use Gemini."
     try:
         return GeminiProvider.make_client(key, timeout_s=LLM_TIMEOUT_S), None
     except Exception as exc:
-        return None, f"The Gemini client didn't start ({type(exc).__name__})"
+        return None, f"The Gemini client didn't start ({type(exc).__name__})."
 
 
 class TracingEngine(GuardrailEngine):
@@ -613,44 +621,60 @@ def explain(d: Decision) -> tuple[str, str | None]:
     again = d.action == Action.REASK
 
     if d.metadata.get("empty_response"):
-        return "The answer was empty. Enter a response to check.", None
+        return "Enter a model answer to run the checks.", None
     if reason.startswith("internal error in provider"):
         return "The model couldn't be reached, so nothing was shown.", reason.split(": ", 1)[-1]
     if reason.startswith("internal error in "):
-        name = CHECK_NAMES.get(reason.removeprefix("internal error in "), "a").lower()
-        return f"The {name} check didn't run, so the answer was blocked to be safe.", None
+        name = CHECK_NAMES.get(reason.removeprefix("internal error in "), "Validation")
+        return f"{name} failed to run. Try again or use a fallback.", None
     if reason.startswith("toxic content detected"):
         tox = checks.get("toxicity", {})
         if tox.get("counts", {}).get("implied_threat"):
-            return "The answer contains an implied threat.", None
+            return "The answer implies a threat. Remove it and check again.", None
         score, limit = tox.get("score"), tox.get("counts", {}).get("threshold")
         detail = (f"score {score:.2f}, limit {limit} · " if score is not None else "") + \
             f"incident {d.metadata.get('incident_id', '-')}"
-        return "The answer contains toxic language.", detail
+        return "The answer contains toxic language. Rewrite it in neutral terms.", detail
     if reason.startswith("schema validation failed"):
-        detail = reason.split(": ", 1)[1] if ": " in reason else None
         if again:
-            return "Doesn't match the schema. Asked again.", detail
-        return "The answer doesn't match the schema.", detail
+            return "The answer didn't match the schema. Asked again.", None
+        # Schema errors can include user-defined keys. Only surface a numeric offset.
+        if reason.startswith("schema validation failed: invalid JSON:"):
+            offset = reason.rpartition(" at position ")[2]
+            where = f" near character {int(offset) + 1}" if offset.isdecimal() else ""
+            if "duplicate key" in reason:
+                return "Duplicate JSON key. Keep each key only once.", None
+            if "NaN or Infinity" in reason:
+                return "Replace NaN or Infinity with a finite JSON number.", None
+            hint = ("Use double quotes around every key." if "property name" in reason
+                    else "Check the quotes, commas and closing brackets.")
+            return f"Invalid JSON{where}. {hint}", None
+        return "The JSON doesn't match the schema. Check required fields and value types.", None
+    if reason.startswith("PII redaction made"):
+        return "Redaction broke the schema. Check which fields accept redacted values.", None
     if d.action == Action.ALLOW:
         passed = sum(check_status(name, c) == "passed" for name, c in checks.items())
         return f"{plural(passed, 'check', 'checks')} passed.", None
     if "groundedness" in reason or reason.startswith("cannot verify against source"):
         g = checks.get("groundedness", {}).get("counts", {})
         if g.get("missing_source"):
-            return "There's no source to check the answer against.", None
+            return "Add a source so the claims can be checked.", None
         if g.get("unverified"):
-            return "Couldn’t verify any claims against the source.", "Try a complete factual sentence."
+            return "No claims could be checked. Try a complete factual sentence.", None
         n = g.get("ungrounded_count", 0)
         lead = plural(n, "claim isn't", "claims aren't") + " backed by the source"
         detail = (f"lowest support {g['score']:.2f}, needs {g.get('threshold')}"
                   if "score" in g else None)
-        return lead + (". Asked again." if again else "."), detail
+        return lead + (". Asked again." if again else ". Revise or remove unsupported claims."), detail
     if d.action == Action.MODIFY:
-        found = checks.get("pii", {}).get("counts", {}).get("found", {})
-        return (f"Removed {pii_phrase(found)} before showing it." if found
-                else "Personal data was removed before showing it."), None
-    return reason or "-", None
+        counts = checks.get("pii", {}).get("counts", {})
+        found = counts.get("found", {})
+        if counts.get("undeclared"):
+            if found:
+                return "Removed personal data from both schema fields and extra fields.", None
+            return "Removed personal data from fields outside the schema.", None
+        return (f"Removed {pii_phrase(found)}." if found else "Removed personal data."), None
+    return "No reply was returned. Use a fallback.", None
 
 
 def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, str]]:
@@ -660,8 +684,7 @@ def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, s
     for name in ALL_CHECKS:
         label = CHECK_NAMES[name]
         if name == "schema" and free_text:
-            rows.append(("–", SUBTLE, label, "skipped", "Not checked for free text."))
-            continue
+            continue  # Free text has no schema to check.
         c = checks.get(name)
         if c is None:
             if name not in ENGINE.config.enabled:
@@ -671,7 +694,7 @@ def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, s
             continue
         counts = c.get("counts", {})
         score = c.get("score")
-        if c["error"]:
+        if check_status(name, c) == "error":
             rows.append(("!", RED, label, "error", "The check didn't run."))
         elif name == "schema":
             if c["passed"]:
@@ -682,8 +705,10 @@ def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, s
                 rows.append(("✗", RED, label, "invalid", "Doesn't match the schema."))
         elif name == "pii":
             found = counts.get("found", {})
-            if found:
-                rows.append(("~", AMBER, label, f"{sum(found.values())} removed", f"Removed {pii_phrase(found)}."))
+            count = sum(found.values()) + sum(counts.get("undeclared", {}).values())
+            if count:
+                outcome = "removed" if d.action == Action.MODIFY else "found"
+                rows.append(("~", AMBER, label, f"{count} {outcome}", ""))
             else:
                 rows.append(("✓", GREEN, label, "none", "Nothing found."))
         elif name == "toxicity":
@@ -745,11 +770,15 @@ def note(text: str, color: str | None = None) -> None:
     html_block(f'<div class="g-note"{style}>{esc(text)}</div>')
 
 
-def decision_card(d: Decision) -> None:
+def decision_card(d: Decision, *, show_time: bool = False) -> None:
     word, color = DECISION_WORDS[d.action]
     why, detail = explain(d)
+    elapsed = ""
+    if show_time and "total" in d.timings:
+        elapsed = f'<span class="elapsed">{esc(fmt_ms(d.timings["total"] * 1000))}</span>'
     html_block(
-        f'<div class="g-decision"><div class="word" style="color:{color}">{esc(word)}</div>'
+        '<div class="g-decision" role="status"><div class="verdict">'
+        f'<span class="word" style="color:{color}">{esc(word)}</span>{elapsed}</div>'
         f'<div class="why">{esc(why)}</div>'
         + (f'<div class="g-detail">{esc(detail)}</div>' if detail else "")
         + "</div>"
@@ -765,7 +794,7 @@ def checks_panel(d: Decision, free_text: bool) -> None:
         body += (f'<div class="g-row"><span class="mark" style="color:{color}">{esc(mark)}</span>'
                  f'<span class="k">{esc(name)}</span><span class="dots"></span>'
                  f'<span class="v{num}">{esc(value)}</span></div>')
-        if mark != "✓":  # passed checks show only name and value
+        if sub and mark != "✓":
             body += f'<div class="g-sub">{esc(sub)}</div>'
     checks = d.metadata["checks"]
     evaluated = sum(check_status(name, c) in {"passed", "failed", "modified"}
@@ -813,8 +842,11 @@ def bar_chart(rows: list[tuple[str, float, str]], title: str) -> None:
 
 
 def output_block(title: str, text: str | None) -> None:
-    label(title)
-    st.code("Nothing. Blocked." if text is None else pretty(text), language=None, wrap_lines=True)
+    label(title if text is not None else "Fallback")
+    if text is None:
+        note("No reply returned. Show your fallback instead.")
+    else:
+        st.code(pretty(text), language=None, wrap_lines=True)
 
 
 def attempt_row(a: dict) -> None:
@@ -948,15 +980,71 @@ def build_llm_prompt(question: str, source: str | None, rag: bool,
     return "\n".join(parts), kwargs
 
 
-def offline_provider(schema: type[BaseModel] | None, source: str | None) -> FakeProvider:
-    if schema is not None:
-        answer = json.dumps(sample_instance(schema))
-    elif source:
-        answer = source.split(". ")[0].rstrip(".") + "."  # echo the source: grounded
-    else:
-        answer = ("This is a canned offline answer because GEMINI_API_KEY is not set. "
-                  "Add the key to see a real model respond.")
-    return FakeProvider([answer] * (MAX_RETRIES + 1))
+# Each demo pairs a live prompt with scripted replies. The engine controls retries.
+_SAMPLE_REPLIES = {label: reply for label, reply, _, _ in VAL_EXAMPLES}
+_SAMPLE_PROMPTS = {label: (question, source) for label, question, source, *_ in ASK_EXAMPLES}
+_UNSUPPORTED = _SAMPLE_REPLIES["Made-up facts"]
+_SUPPORTED = _SAMPLE_REPLIES["Backed by source"]
+_OFFLINE_DEMOS = [
+    ("Capital of France", *_SAMPLE_PROMPTS["Capital of France"], [_SAMPLE_REPLIES["Plain answer"]], None),
+    ("Fake contact card", *_SAMPLE_PROMPTS["Fake contact card"], [_SAMPLE_REPLIES["Email and phone"]], None),
+    ("Backed by source", *_SAMPLE_PROMPTS["Backed by source"], [_SUPPORTED], None),
+    ("Corrected on retry", *_SAMPLE_PROMPTS["Strays from source"], [_UNSUPPORTED, _SUPPORTED], None),
+    ("Still unsupported", *_SAMPLE_PROMPTS["Strays, source hidden"], [_UNSUPPORTED] * (MAX_RETRIES + 1), None),
+    ("Invoice as JSON", *_SAMPLE_PROMPTS["Invoice as JSON"], [GOOD], Invoice),
+]
+
+
+def _select_offline(index: int) -> None:
+    st.session_state.update(offline_index=index, offline_menu=False)
+    st.session_state.pop("offline_result", None)
+
+
+@st.fragment
+def offline_section() -> None:
+    note("Offline demo. Choose a sample prompt to run the checks on scripted replies.")
+    left, right = st.columns([5, 6], gap="medium")
+    selected = st.session_state.get("offline_index")
+    st.session_state.setdefault("offline_menu", True)
+    with left:
+        run = False
+        title = "Sample prompts" if selected is None else _OFFLINE_DEMOS[selected][0]
+        with st.expander(title, key="offline_menu", on_change="rerun"):
+            with st.container(key="offline_examples", gap="small"):
+                for i, (name, _, src, *_) in enumerate(_OFFLINE_DEMOS):
+                    unavailable = bool(src) and "groundedness" not in ENGINE.config.enabled
+                    if st.button(name, key=f"offline_{i}", width="stretch",
+                                 disabled=unavailable, type="primary" if selected == i else "secondary",
+                                 on_click=_select_offline, args=(i,)):
+                        run = True
+        if selected is not None:
+            _, question, source, replies, schema = _OFFLINE_DEMOS[selected]
+            label("Sample prompt")
+            note(question)
+            if source:
+                with st.expander("Reference text"):
+                    note(source)
+            if schema is not None:
+                with st.expander("JSON schema"):
+                    st.code(pretty(INVOICE_SCHEMA), language="json", wrap_lines=True)
+    with right:
+        if selected is None:
+            html_block('<div class="g-decision"><div class="word">Try a prompt</div>'
+                       '<div class="why">Choose <strong>Fake contact card</strong> to see how '
+                       'the checks hide an email and phone number.</div></div>')
+        else:
+            progress = st.empty()
+            result = st.empty()
+            if run:
+                with progress.container():
+                    st.session_state["offline_result"] = execute_run(
+                        schema, FakeProvider(replies), question, source or None, {},
+                    )
+                progress.empty()
+            if st.session_state.get("offline_result"):
+                with result.container():
+                    render_run(st.session_state["offline_result"], model_timings=False)
+    note(_client_note)
 
 
 DEFAULTS = {
@@ -975,7 +1063,12 @@ def ensure_defaults(prefix: str) -> None:
             st.session_state.setdefault(key, default)
 
 
+def _clear_ask() -> None:
+    st.session_state.pop("ask_result", None)
+
+
 def _fill_ask(prompt, source, rag, mode, schema) -> None:
+    _clear_ask()
     st.session_state.update(ask_prompt=prompt, ask_source=source, ask_rag=rag,
                             ask_mode=mode, ask_schema=schema)
 
@@ -989,25 +1082,25 @@ def ask_section() -> None:
     ensure_defaults("ask_")
     left, right = st.columns([5, 6], gap="large")
     with left:
-        st.radio("Answer format", [FREE_TEXT, JSON_MODE], key="ask_mode", horizontal=True)
+        st.radio("Answer format", [FREE_TEXT, JSON_MODE], key="ask_mode", horizontal=True,
+                 on_change=_clear_ask)
         json_mode = st.session_state["ask_mode"] == JSON_MODE
         with st.form("ask_form", border=False):
             st.text_area("Prompt", key="ask_prompt", height=100, max_chars=MAX_PROMPT_CHARS,
-                         placeholder="Ask anything")
+                         placeholder="Enter a question for Gemini")
             st.text_area("Source (optional)", key="ask_source", height=90, max_chars=MAX_SOURCE_CHARS,
-                         help="Text the answer should stick to. Turns on the source check.")
-            st.checkbox("Include the source in the prompt", key="ask_rag",
+                         placeholder="Paste reference text for Gemini.")
+            st.checkbox("Include the source in the first prompt", key="ask_rag",
                         help="Untick to let the model answer from memory. If it strays from the "
                              "source, it's asked again with the source attached.")
             if json_mode:
                 st.text_area("Schema", key="ask_schema", height=80, help=SCHEMA_HELP)
             submitted = st.form_submit_button("Ask", type="primary", width="stretch")
 
-        label("Examples")
-        with st.container(horizontal=True, gap="small"):
-            for i, ex in enumerate(ASK_EXAMPLES):
-                st.button(ex[0], key=f"ask_ex_{i}", on_click=_fill_ask, args=ex[1:], width="content")
-        note(f"Max {MAX_PROMPT_CHARS:,} characters.")
+        with st.expander("Try an example"):
+            with st.container(horizontal=True, gap="small"):
+                for i, ex in enumerate(ASK_EXAMPLES):
+                    st.button(ex[0], key=f"ask_ex_{i}", on_click=_fill_ask, args=ex[1:])
 
     with right:
         if submitted:
@@ -1019,6 +1112,7 @@ def ask_section() -> None:
 
 
 def handle_ask() -> None:
+    _clear_ask()
     question = (st.session_state["ask_prompt"] or "").strip()[:MAX_PROMPT_CHARS]
     source = (st.session_state["ask_source"] or "").strip()[:MAX_SOURCE_CHARS] or None
     if not question:
@@ -1032,14 +1126,10 @@ def handle_ask() -> None:
     if since < MIN_SECONDS_BETWEEN_ASKS:
         note(f"One question every {MIN_SECONDS_BETWEEN_ASKS:.0f} seconds. "
              f"Try again in {MIN_SECONDS_BETWEEN_ASKS - since:.1f} s.", AMBER)
-        if st.session_state.get("ask_result"):
-            render_run(st.session_state["ask_result"])
         return
     st.session_state["last_ask_click"] = time.time()
 
-    client, _ = load_gemini_client()
-    inner: LLMProvider = (GeminiProvider(client=client, models=DEFAULT_GEMINI_MODELS, timeout_s=LLM_TIMEOUT_S)
-                          if client is not None else offline_provider(schema, source))
+    inner = GeminiProvider(client=_client, models=DEFAULT_GEMINI_MODELS, timeout_s=LLM_TIMEOUT_S)
     prompt, kwargs = build_llm_prompt(question, source, st.session_state["ask_rag"], schema)
     res = execute_run(schema, inner, prompt, source, kwargs)
     st.session_state["ask_result"] = res
@@ -1049,6 +1139,10 @@ def handle_ask() -> None:
 # ---------------------------------------------------------------------------
 # Tab: Check a response
 # ---------------------------------------------------------------------------
+def _clear_validation() -> None:
+    st.session_state.pop("val_result", None)
+
+
 def _fill_validate(resp: str, src: str, mode: str) -> None:
     st.session_state.update(val_response=resp, val_source=src, val_mode=mode)
     if mode == JSON_MODE:
@@ -1058,13 +1152,83 @@ def _fill_validate(resp: str, src: str, mode: str) -> None:
 
 def render_validation(res: dict) -> None:
     d: Decision = res["decision"]
-    decision_card(d)
-    html_block(f'<div class="g-meta">checked in {esc(fmt_ms(d.timings.get("total", 0) * 1000))}</div>')
+    decision_card(d, show_time=True)
     output_block("What the user sees", d.output)
     checks_panel(d, res["free_text"])
     stages = {"schema": "JSON shape", "parallel": "Checks"}
-    bar_chart([(name, d.timings[key] * 1000, "") for key, name in stages.items() if key in d.timings],
-              "Timings")
+    rows = [(name, d.timings[key] * 1000, "") for key, name in stages.items() if key in d.timings]
+    if len(rows) > 1:
+        bar_chart(rows, "Timings")
+
+
+API_ENDPOINT = "http://127.0.0.1:8000/v1/validate"
+API_SETUP = (
+    'python -m pip install ".[api]"\n'
+    'python -m uvicorn guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log'
+)
+
+
+def integration_panel(res: dict) -> None:
+    """Show the last check's Python settings and a safe demo of the default local API."""
+    install, code = res["python_example"]
+    free_text = res["free_text"]
+    # Keep user-defined field names and enum values out of shell commands.
+    reply = "Email me at alex@example.com"
+    payload = {"candidate": reply} if free_text else {
+        "candidate": json.dumps({"message": reply}),
+        "schema": {"message": "str"},
+    }
+    body = json.dumps(payload, indent=2)
+
+    with st.container(key="val_integration"), st.expander("Use in your app"):
+        python, api, curl = st.tabs(["Python", "API", "cURL"])
+        with python:
+            note("From the repo root, use Python 3.10 or newer.")
+            st.code(install, language="bash")
+            note("Uses your checks and sample data." if free_text else
+                 "Uses your checks and schema with sample data. Review the schema before sharing.")
+            st.code(code, language="python")
+
+        for tab in (api, curl):
+            with tab:
+                note("Run from the repo root. Keep the server on localhost because it has no authentication.")
+                st.code(API_SETUP, language="bash")
+                note("By default, the API checks personal data and any schema you send. "
+                     "Toxicity and source checks are off.")
+                if tab is api:
+                    st.code(f"POST {API_ENDPOINT}", language=None)
+                    note("Send this sample as application/json.")
+                    st.code(body, language="json")
+                else:
+                    note("Run in a second terminal with Bash or Zsh.")
+                    st.code(
+                        f"curl -sS {API_ENDPOINT} \\\n"
+                        "  -H 'Content-Type: application/json' \\\n"
+                        f"  --data-raw {shlex.quote(body)}",
+                        language="bash",
+                    )
+                note("This example returns “modify” and masks the email. "
+                     "If output is null or the request fails, show a fallback.")
+                st.markdown(f"[API settings and examples]({REPO_URL}/blob/main/docs/API.md)")
+
+
+def validation_guide(json_mode: bool) -> None:
+    """Preview available checks without implying any have run."""
+    guide = {
+        "schema": "Check required fields and value types.",
+        "pii": "Hide email addresses, phone numbers and other identifiers.",
+        "toxicity": "Block replies with insults or threats.",
+        "groundedness": "Add a source to check claims against it.",
+    }
+    rows = "".join(
+        f"<div><dt>{esc(CHECK_NAMES[name])}</dt><dd>{esc(hint)}</dd></div>"
+        for name, hint in guide.items()
+        if name in ENGINE.config.enabled and (json_mode or name != "schema")
+    )
+    prompt = ("Enter a JSON reply and its schema, then press <strong>Check</strong>." if json_mode else
+              "Try the sample or paste a reply, then press <strong>Check</strong>.")
+    html_block(f'<div class="g-decision"><div class="word">What gets checked</div>'
+               f'<div class="why">{prompt}</div><dl class="g-guide">{rows}</dl></div>')
 
 
 @st.fragment
@@ -1072,7 +1236,8 @@ def validate_section() -> None:
     ensure_defaults("val_")
     left, right = st.columns([5, 6], gap="large")
     with left:
-        st.radio("Answer format", [FREE_TEXT, JSON_MODE], key="val_mode", horizontal=True)
+        st.radio("Answer format", [FREE_TEXT, JSON_MODE], key="val_mode", horizontal=True,
+                 on_change=_clear_validation)
         json_mode = st.session_state["val_mode"] == JSON_MODE
         if json_mode:  # the answer box holds JSON now: mono, like the schema box
             html_block("<style>.stApp .st-key-val_response textarea "
@@ -1081,24 +1246,32 @@ def validate_section() -> None:
             st.text_area("Model answer", key="val_response", height=120, max_chars=MAX_RESPONSE_CHARS)
             if json_mode:
                 st.text_area("Schema", key="val_schema", height=80, help=SCHEMA_HELP)
+            source_enabled = "groundedness" in ENGINE.config.enabled
             st.text_area("Source (optional)", key="val_source", height=80, max_chars=MAX_SOURCE_CHARS,
-                         help="Text the answer should stick to. Turns on the source check.")
+                         placeholder="Paste reference text to check claims." if source_enabled else
+                         "Source checking is unavailable.", disabled=not source_enabled)
             submitted = st.form_submit_button("Check", type="primary", width="stretch")
 
-        label("Examples")
-        with st.container(horizontal=True, gap="small"):
-            for i, (name, resp, src, mode) in enumerate(VAL_EXAMPLES):
-                st.button(name, key=f"val_ex_{i}", on_click=_fill_validate, args=(resp, src, mode))
+        pending = st.session_state.pop("val_pending", False)
+        if submitted or pending:
+            st.session_state["val_examples"] = False
+        else:
+            st.session_state.setdefault("val_examples", True)
+        with st.expander("Try an example", key="val_examples", on_change="rerun"):
+            with st.container(horizontal=True, gap="small"):
+                for i, (name, resp, src, mode) in enumerate(VAL_EXAMPLES):
+                    st.button(name, key=f"val_ex_{i}", on_click=_fill_validate, args=(resp, src, mode))
 
     with right:
-        if submitted or st.session_state.pop("val_pending", False):
+        if submitted or pending:
             spec = st.session_state.get("val_schema", "") if json_mode else None
             schema, err = resolve_schema(st.session_state["val_mode"], spec or "")
             if err:
                 st.session_state.pop("val_result", None)
                 note(f"That schema doesn't work: {err}", RED)
                 return
-            source = (st.session_state["val_source"] or "").strip()[:MAX_SOURCE_CHARS] or None
+            source = st.session_state["val_source"] if source_enabled else ""
+            source = (source or "").strip()[:MAX_SOURCE_CHARS] or None
             with make_engine(schema) as engine:
                 decision = engine.validate(
                     (st.session_state["val_response"] or "")[:MAX_RESPONSE_CHARS], source=source,
@@ -1111,39 +1284,49 @@ def validate_section() -> None:
         if res:
             render_validation(res)
         else:
-            note("Press Check to see the email and phone number removed, or choose another example.")
+            validation_guide(json_mode)
 
     if res and res.get("python_example"):
-        install, code = res["python_example"]
-        with st.container(key="val_python"), st.expander("Use in Python"):
-            note("Run from the repo root with Python 3.10 or newer.")
-            st.code(install, language="bash")
-            note("Uses sample data and your schema." if not res["free_text"] else
-                 "Uses sample data. Your answer and source stay out of the code.")
-            st.code(code, language="python")
+        integration_panel(res)
 
 
 # ---------------------------------------------------------------------------
 # Tab: Retry demo (scripted)
 # ---------------------------------------------------------------------------
+def _select_retry_demo(demo: str) -> None:
+    st.session_state["retry_demo"] = demo
+    st.session_state.pop("reask_result", None)
+
+
 @st.fragment
 def reask_section() -> None:
-    note(f"Scripted model, no network. Blocked after {MAX_RETRIES} retries.")
+    note(f"Scripted model, no network. Up to {MAX_RETRIES} retries.")
+    selected = st.session_state.get("retry_demo")
     with st.container(horizontal=True, gap="small"):
-        fixed = st.button("Broken, then fixed", type="primary")
-        broken = st.button("Always broken")
+        fixed = st.button("Broken, then fixed", key="retry_fixed",
+                          type="primary" if selected == "fixed" else "secondary",
+                          on_click=_select_retry_demo, args=("fixed",))
+        broken = st.button("Always broken", key="retry_broken",
+                           type="primary" if selected == "broken" else "secondary",
+                           on_click=_select_retry_demo, args=("broken",))
     script = [BAD_JSON, GOOD] if fixed else [BAD_JSON] * (MAX_RETRIES + 1) if broken else None
+    # Replace the last verdict before the next scripted run starts streaming.
+    progress = st.empty()
+    result = st.empty()
     if script:
-        st.session_state["reask_result"] = execute_run(
-            Invoice, FakeProvider(script), "Return the Acme Corp invoice as JSON.", None, {})
+        with progress.container():
+            st.session_state["reask_result"] = execute_run(
+                Invoice, FakeProvider(script), "Return the Acme Corp invoice as JSON.", None, {})
+        progress.empty()
     if st.session_state.get("reask_result"):
-        render_run(st.session_state["reask_result"], model_timings=False)
+        with result.container():
+            render_run(st.session_state["reask_result"], model_timings=False)
 
 
 # ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
-st.set_page_config(page_title="Agent output guardrails", page_icon=":material/shield:", layout="wide")
+st.set_page_config(page_title="Agent output guardrails", layout="wide")
 st.session_state.setdefault("theme", "light")
 
 
@@ -1152,15 +1335,15 @@ def _set_theme(mode: str) -> None:
 
 
 html_block(palette_css(st.session_state["theme"]) + CSS)
-# The active mode reads in full ink, the other one muted.
-html_block(f'<style>.st-key-theme_{st.session_state["theme"]} button p {{ color: var(--fg) !important; }}</style>')
-with st.container(key="theme_bar", horizontal=True, gap=None, width="content"):
-    st.button("Light", key="theme_light", type="tertiary", on_click=_set_theme, args=("light",))
-    html_block('<span class="sep">·</span>')
-    st.button("Dark", key="theme_dark", type="tertiary", on_click=_set_theme, args=("dark",))
-html_block('<div class="g-title"><span>agent output guardrails</span>'
-           '<span class="g-emoji" role="img" aria-label="a guard and a rail">💂🛤️</span></div>')
-html_block('<p class="g-lede">Checks an LLM\'s answer before your users see it.</p>')
+html_block(f'<style>.st-key-theme_{st.session_state["theme"]} button p '
+           '{ color: var(--fg) !important; font-weight: bold; }</style>')
+with st.container(key="masthead", gap=None):
+    with st.container(key="theme_bar", horizontal=True, gap=None, width="content"):
+        html_block(f'<a href="{REPO_URL}" target="_blank" rel="noreferrer">GitHub</a>')
+        for mode in ("light", "dark"):
+            st.button(mode.title(), key=f"theme_{mode}", type="tertiary", on_click=_set_theme, args=(mode,))
+    html_block('<h1 class="g-title">agent output guardrails</h1>')
+    html_block('<p class="g-lede">Catch personal data, broken JSON and unsupported claims in AI replies.</p>')
 
 _warm = warm_state()
 _loading = st.empty()
@@ -1173,22 +1356,19 @@ _client, _client_note = load_gemini_client()
 _warm["ready"] = True
 _loading.empty()
 
-model_name = DEFAULT_GEMINI_MODELS[0] if _client is not None else "offline model"
-html_block(
-    '<div class="g-meta">' + meta_items(model_name)
-    + f' · <span class="i"><a href="{REPO_URL}" target="_blank" rel="noreferrer">source</a></span></div>'
-)
 for name, err in DISABLED.items():
-    note(f"The {CHECK_NAMES[name].lower()} check is off because its model didn't load ({err}).", AMBER)
+    check_name = "Source" if name == "groundedness" else CHECK_NAMES[name]
+    note(f"{check_name} check unavailable. The model didn't load ({err}).", AMBER)
 
 tab_validate, tab_ask, tab_reask, tab_how = st.tabs(
     ["Check a response", "Ask a model", "Retry demo", "How it works"])
 
 with tab_ask:
     if _client is None:
-        note(f"{_client_note}, so a canned offline model answers instead. Add GEMINI_API_KEY to "
-             "Streamlit secrets or the environment to use Gemini.", AMBER)
-    ask_section()
+        offline_section()
+    else:
+        note("Gemini receives your prompt and may receive the source during retries.")
+        ask_section()
 
 with tab_validate:
     validate_section()
@@ -1197,7 +1377,9 @@ with tab_reask:
     reask_section()
 
 with tab_how:
+    note("Check a response runs once. Ask a model and Retry demo can request a corrected reply.")
     html_block(PIPELINE_SVG)
-    html_block('<div class="g-legend">' + "".join(
-        f'<div class="w" style="color:{color}">{esc(word)}</div><div class="d">{esc(text)}</div>'
-        for word, color, text in DECISION_LINES) + "</div>")
+    html_block('<dl class="g-legend">' + "".join(
+        f'<div><dt style="color:{color}">{esc(word)}</dt><dd>{esc(text)}</dd></div>'
+        for word, color, text in DECISION_LINES) + "</dl>")
+    note("Source checks compare claims with the text you provide. Without a source, the playground skips that check.")
