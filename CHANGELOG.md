@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.2.0 · Unreleased
+## 2.0.0
+
+The Python import changed to `agent_output_guardrails`. The install name stays `agent-output-guardrails`.
+
+### Before upgrading
+
+- **Update imports.** Change `from guardrails import GuardrailEngine` to `from agent_output_guardrails import GuardrailEngine`.
+- Start the API with `python -m uvicorn agent_output_guardrails.api:app`. Point decision log handlers at `agent_output_guardrails.decisions`.
+- **Check your PII settings.** Only categories in `pii_categories` get redacted. Retry prompts still scrub all categories from the previous answer.
+- **Supply a source** when groundedness is on. Both text and JSON block without one. Set `groundedness_on_missing_source="skip"` to match the playground.
+- **Check your config.** Unknown fields, checks or categories, empty lists and thresholds outside 0–1 now raise errors. Schema-only policies need a schema.
 
 ### Local API
 
@@ -27,16 +37,7 @@
 - Toxicity also checks short sentences in long replies and normalized spellings. A location claim followed by implied harm can block independently of the score.
 - Groundedness checks conflicting details and tries extra context for references across sentences. Run `python -m benchmarks.groundedness_eval --all` to see all four datasets.
 
-### Before upgrading
-
-- **Update imports.** Change `from guardrails import GuardrailEngine` to `from agent_output_guardrails import GuardrailEngine`. The install name stays `agent-output-guardrails`.
-- Start the API with `python -m uvicorn agent_output_guardrails.api:app`. Point decision log handlers at `agent_output_guardrails.decisions`.
-
-- **Check your PII settings.** Only categories in `pii_categories` get redacted. Retry prompts still scrub all categories from the previous answer.
-- **Supply a source** when groundedness is on. Both text and JSON block without one. Set `groundedness_on_missing_source="skip"` to match the playground.
-- **Check your config.** Unknown fields, checks or categories, empty lists and thresholds outside 0–1 now raise errors. Schema-only policies need a schema.
-
-### What changed
+### Validation and reporting
 
 - Blank text blocks. Short numeric replies like “90 days” get checked.
 - If no claims can be checked, the engine retries when possible or blocks. Even a greeting can trigger this. No score is assigned.

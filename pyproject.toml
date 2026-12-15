@@ -1,6 +1,6 @@
 [project]
 name = "agent-output-guardrails"
-version = "0.2.0"
+version = "2.0.0"
 description = "Validate AI replies, redact personal data and check claims against a source."
 readme = "docs/PYPI.md"
 keywords = ["llm", "guardrails", "pii", "redaction", "validation"]
