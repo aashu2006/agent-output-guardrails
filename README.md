@@ -31,7 +31,7 @@ Reuse one engine across requests. Only `allow` and `modify` return output. Use a
 - **JSON** validation runs when you pass a Pydantic model as `schema`. [Example](examples/quickstart.py)
 - **Toxicity and source checks** need `python -m pip install ".[ml]"`. Models download on first use. When source checking is enabled, a missing source blocks the reply by default. The playground skips that check.
 
-For a ready-to-run snippet, check a reply in the [playground](https://agent-output-guardrails.streamlit.app) and open **Use in Python**. It uses sample data and your schema.
+After a [playground](https://agent-output-guardrails.streamlit.app) check, open **Use in your app**. Python uses your checks and schema. API and cURL use sample data with the default local server.
 
 **Use HTTP**
 

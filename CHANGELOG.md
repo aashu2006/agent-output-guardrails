@@ -10,7 +10,7 @@
 ### Python quickstart
 
 - Run `python examples/quickstart.py` after installing the package. It works offline.
-- Open **Use in Python** after a playground check to copy a runnable example with the same settings and schema.
+- Open **Use in your app** after a playground check for Python, API and cURL examples.
 
 ### Performance
 
