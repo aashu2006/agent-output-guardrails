@@ -29,6 +29,9 @@
 
 ### Before upgrading
 
+- **Update imports.** Change `from guardrails import GuardrailEngine` to `from agent_output_guardrails import GuardrailEngine`. The install name stays `agent-output-guardrails`.
+- Start the API with `python -m uvicorn agent_output_guardrails.api:app`. Point decision log handlers at `agent_output_guardrails.decisions`.
+
 - **Check your PII settings.** Only categories in `pii_categories` get redacted. Retry prompts still scrub all categories from the previous answer.
 - **Supply a source** when groundedness is on. Both text and JSON block without one. Set `groundedness_on_missing_source="skip"` to match the playground.
 - **Check your config.** Unknown fields, checks or categories, empty lists and thresholds outside 0–1 now raise errors. Schema-only policies need a schema.

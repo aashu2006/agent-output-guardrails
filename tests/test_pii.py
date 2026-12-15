@@ -1,4 +1,4 @@
-from guardrails.checks.pii import PIIScanner, _luhn_valid, _redact_text
+from agent_output_guardrails.checks.pii import PIIScanner, _luhn_valid, _redact_text
 
 pii = PIIScanner()
 
@@ -131,9 +131,9 @@ def test_declared_pii_is_not_double_counted_as_undeclared():
 
 def test_redaction_that_breaks_a_field_constraint_fails_closed():
     from pydantic import BaseModel, Field
-    from guardrails.config import PolicyConfig
-    from guardrails.engine import GuardrailEngine
-    from guardrails.policy import Action
+    from agent_output_guardrails.config import PolicyConfig
+    from agent_output_guardrails.engine import GuardrailEngine
+    from agent_output_guardrails.policy import Action
 
     class Short(BaseModel):
         contact: str = Field(max_length=10)  # "[REDACTED_EMAIL]" is 16

@@ -1,10 +1,10 @@
 from pydantic import BaseModel
-from guardrails.checks.schema import SchemaValidator
-from guardrails.checks.pii import PIIScanner
-from guardrails.engine import GuardrailEngine
-from guardrails.config import PolicyConfig
-from guardrails.policy import Action
-from guardrails.providers import FakeProvider
+from agent_output_guardrails.checks.schema import SchemaValidator
+from agent_output_guardrails.checks.pii import PIIScanner
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.policy import Action
+from agent_output_guardrails.providers import FakeProvider
 
 # ---------------------------------------------------------------------------
 # Beautiful Terminal UI Styling & Helper Functions

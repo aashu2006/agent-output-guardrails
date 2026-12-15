@@ -20,12 +20,12 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel
 
-from guardrails.checks.groundedness import (
+from agent_output_guardrails.checks.groundedness import (
     DEFAULT_EMBEDDING_MODEL,
     DEFAULT_NLI_MODEL,
 )
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
 
 
 class BenchmarkSchema(BaseModel):
@@ -282,7 +282,7 @@ def main() -> None:
         if args.api:
             try:
                 from fastapi.testclient import TestClient
-                from guardrails.api import create_app
+                from agent_output_guardrails.api import create_app
             except (ImportError, RuntimeError):
                 parser.error("Install the api and dev extras to benchmark the API")
             app = create_app(config)

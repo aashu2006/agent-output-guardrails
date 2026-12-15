@@ -4,8 +4,8 @@ from threading import Lock
 from decimal import Decimal
 from collections.abc import Callable
 from typing import Any, Literal
-from guardrails.base import Guardrail
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.results import GuardrailResult
 
 # Defaults from system architecture plan
 DEFAULT_T_LOW = 0.35      # Cosine floor except for exact short numeric spans

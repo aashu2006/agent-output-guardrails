@@ -35,7 +35,7 @@ Text and JSON share one engine per server process. Model checks share two worker
 Install `.[api,ml]` and make a local copy of [default.yaml](../config/default.yaml). Change its enabled checks to `[schema, pii, groundedness]` and restart the server.
 
 ```bash
-GUARDRAILS_CONFIG=/path/to/policy.yaml python -m uvicorn guardrails.api:app --host 127.0.0.1 --no-access-log
+GUARDRAILS_CONFIG=/path/to/policy.yaml python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --no-access-log
 ```
 
 Try this request with the models available locally.

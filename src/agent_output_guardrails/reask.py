@@ -1,6 +1,6 @@
 import re
 from typing import Any
-from guardrails.providers import LLMProvider
+from agent_output_guardrails.providers import LLMProvider
 
 
 # Any bracketed section-header-like token, any case: [REFERENCE CONTEXT], [Reference Context],

@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from guardrails.checks.groundedness import (
+from agent_output_guardrails.checks.groundedness import (
     GroundednessChecker,
     _split_sentences,
     _is_claim,

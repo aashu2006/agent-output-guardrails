@@ -1,4 +1,4 @@
-"""Local HTTP interface. Run with python -m uvicorn guardrails.api:app."""
+"""Local HTTP interface. Run with python -m uvicorn agent_output_guardrails.api:app."""
 
 import json
 import os
@@ -10,9 +10,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine, _reason_codes
-from guardrails.schema_builder import SchemaSpecError, build_model
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine, _reason_codes
+from agent_output_guardrails.schema_builder import SchemaSpecError, build_model
 
 
 class ValidationRequest(BaseModel):

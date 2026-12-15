@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("torch")
 pytest.importorskip("transformers")
 
-from guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
 pytestmark = pytest.mark.slow
 
@@ -50,7 +50,7 @@ def test_short_refund_answer(checker):
 
 
 def test_cache_is_opt_in_and_rechecks_changed_claims(checker):
-    from guardrails import GuardrailEngine, PolicyConfig
+    from agent_output_guardrails import GuardrailEngine, PolicyConfig
 
     assert checker._source_cache is None
     config = PolicyConfig(enabled=["groundedness"], cache_source_embeddings=True)

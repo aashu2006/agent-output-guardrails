@@ -1,5 +1,5 @@
 import pytest
-from guardrails.checks.toxicity import ToxicityScanner, _extract_toxicity_score
+from agent_output_guardrails.checks.toxicity import ToxicityScanner, _extract_toxicity_score
 
 
 def test_clean_text_passes():

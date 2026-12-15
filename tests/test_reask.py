@@ -2,12 +2,12 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from guardrails.engine import GuardrailEngine
-from guardrails.config import PolicyConfig
-from guardrails.policy import Action
-from guardrails.providers import FakeProvider
-from guardrails.reask import ReaskEngine
-from guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.policy import Action
+from agent_output_guardrails.providers import FakeProvider
+from agent_output_guardrails.reask import ReaskEngine
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
 
 class User(BaseModel):
@@ -128,7 +128,7 @@ def test_engine_run_blocks_immediately_on_toxicity():
     provider = FakeProvider(responses=[toxic_response, '{"name": "Alice", "age": 25}'])
 
     mock_toxic = lambda text: 0.95
-    from guardrails.checks.toxicity import ToxicityScanner
+    from agent_output_guardrails.checks.toxicity import ToxicityScanner
     toxic_scanner = ToxicityScanner(classifier=mock_toxic)
 
     config = PolicyConfig(enabled=["schema", "toxicity"], max_retries=2)
@@ -218,7 +218,7 @@ def test_provider_exception_becomes_block_not_raise(fail_on_call):
 # --- never send toxic / PII text back (point 11) ------------------------------------------
 
 def test_toxic_schema_failure_blocks_and_is_never_sent_back():
-    from guardrails.checks.toxicity import ToxicityScanner
+    from agent_output_guardrails.checks.toxicity import ToxicityScanner
 
     def classifier(texts):
         texts = texts if isinstance(texts, list) else [texts]

@@ -5,14 +5,14 @@ import logging
 import pytest
 from pydantic import BaseModel
 
-from guardrails.checks.groundedness import GroundednessChecker
-from guardrails.checks.toxicity import ToxicityScanner
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
-from guardrails.policy import Action
-from guardrails.providers import FakeProvider
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.checks.toxicity import ToxicityScanner
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.policy import Action
+from agent_output_guardrails.providers import FakeProvider
 
-LOGGER = "guardrails.decisions"
+LOGGER = "agent_output_guardrails.decisions"
 
 EMAIL = "ravi.kumar@example.com"
 PHONE = "9876543210"

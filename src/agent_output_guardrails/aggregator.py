@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.results import GuardrailResult
 
 class AggregatedResults(BaseModel):
     results: list[GuardrailResult]

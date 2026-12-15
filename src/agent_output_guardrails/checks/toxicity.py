@@ -2,8 +2,8 @@ import re
 from threading import Lock
 from collections.abc import Callable
 from typing import Any
-from guardrails.base import Guardrail
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.results import GuardrailResult
 
 # Exact label names only (compared case-insensitively). Never substring matching:
 # "non-toxic" must never be read as "toxic".

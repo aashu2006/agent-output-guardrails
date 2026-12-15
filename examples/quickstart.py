@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel
 
-from guardrails import GuardrailEngine
+from agent_output_guardrails import GuardrailEngine
 
 
 class Reply(BaseModel):
