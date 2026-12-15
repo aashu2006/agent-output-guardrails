@@ -38,12 +38,33 @@ class InvalidRequest(BaseModel):
     detail: str
 
 
+def _warm_models(engine: GuardrailEngine) -> None:
+    """Run synthetic inference without logging a user decision."""
+    sample = "The store accepts returns within 30 days."
+    checks = []
+    if "toxicity" in engine.config.enabled:
+        checks.append((engine.toxicity_check, {}))
+    if "groundedness" in engine.config.enabled:
+        checks.append((engine.groundedness_check, {"source": sample}))
+    if not checks:
+        return
+    for result in engine._run_checks(sample, checks):
+        if result.error:
+            raise RuntimeError(f"Model warmup failed for {result.guardrail}")
+        if result.guardrail == "groundedness" and not any(
+            detail["chunks_evaluated"] for detail in result.metadata.get("details", [])
+        ):
+            raise RuntimeError("Model warmup did not reach NLI")
+
+
 def create_app(config: PolicyConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         path = os.getenv("GUARDRAILS_CONFIG")
         policy = config or (PolicyConfig.from_yaml(path) if path else PolicyConfig())
         with GuardrailEngine(config=policy) as engine:
+            if os.getenv("GUARDRAILS_WARMUP") == "1":
+                _warm_models(engine)
             app.state.engine = engine
             yield
 
@@ -58,7 +79,7 @@ def create_app(config: PolicyConfig | None = None) -> FastAPI:
 
     @api.get("/health")
     def health(request: Request):
-        """Show the configured checks. Optional models load on first use."""
+        """Show the configured checks. By default, models load on first use."""
         return {"status": "ok", "enabled": request.app.state.engine.config.enabled}
 
     @api.exception_handler(RequestValidationError)
@@ -72,18 +93,14 @@ def create_app(config: PolicyConfig | None = None) -> FastAPI:
         engine: GuardrailEngine = request.app.state.engine
         if body.source is not None and "groundedness" not in engine.config.enabled:
             raise HTTPException(422, "Enable groundedness on the server before supplying a source.")
-        if body.schema_spec is None:
-            decision = engine.validate(body.candidate, source=body.source)
-        else:
+        schema = None
+        if body.schema_spec is not None:
             try:
                 spec = json.dumps(body.schema_spec, ensure_ascii=False, allow_nan=False)
                 schema = build_model(spec)
             except (SchemaSpecError, TypeError, ValueError, RecursionError):
                 raise HTTPException(422, "Invalid or unsupported schema.") from None
-            # Keep request-defined schemas isolated. Reuse the server's loaded models.
-            with GuardrailEngine(schema, config=engine.config, toxicity_scanner=engine.toxicity_check,
-                                 groundedness_checker=engine.groundedness_check) as scoped:
-                decision = scoped.validate(body.candidate, source=body.source)
+        decision = engine.validate(body.candidate, source=body.source, schema=schema)
         response.headers["Cache-Control"] = "no-store"
         return ValidationResponse(
             action=decision.action.value, output=decision.output, reason_codes=_reason_codes(decision),

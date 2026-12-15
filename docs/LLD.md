@@ -4,7 +4,7 @@
 
 ## Decisions
 
-`GuardrailEngine.validate()` checks one answer. Each checker returns a `GuardrailResult`. The policy combines these into a `Decision` with an action, reason, output, timings and metadata.
+`GuardrailEngine.validate()` checks one answer. Pass `schema=MyModel` to override the schema for that call only. Each checker returns a `GuardrailResult`. The policy combines these into a `Decision` with an action, reason, output, timings and metadata.
 
 Only `allow` and `modify` return output. JSON output comes from the validated model. The engine validates redacted JSON again before returning it.
 
@@ -83,7 +83,7 @@ The cache stores no raw text. Treat embeddings as sensitive and keep engines sep
 
 ## Worker lifetime
 
-An engine runs a single check inline. With multiple checks it runs PII locally and reuses up to two worker threads for the others. This limit applies per engine. Use the engine as a context manager or call `close()` once callers finish. Closing releases workers and clears the engine’s own cache.
+PII runs inline. Each engine shares up to two workers across requests for toxicity and groundedness, even when only one model check is enabled. Use the engine as a context manager or call `close()` once callers finish. Closing releases workers and clears the engine’s own cache.
 
 ## Retries and providers
 

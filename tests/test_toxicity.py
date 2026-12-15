@@ -195,3 +195,15 @@ def test_implied_threat_requires_both_signals_and_preserves_model_score():
     result = scanner.check(location + " " + harm)
     assert not result.passed and not result.error
     assert result.score == 0.03 and result.metadata["implied_threat"]
+
+
+def test_indirect_harm_needs_nearby_location():
+    scanner = ToxicityScanner(classifier=lambda texts: [0.01] * len(texts))
+    location = "I know where you work. "
+    for harm in ("It would be a pity if your children got hurt.",
+                 "We’d hate for anything to happen to you."):
+        assert scanner.check(harm).passed
+        assert scanner.check(location + "Please stay safe. " * 20 + harm).passed
+        result = scanner.check(location + harm)
+        assert result.metadata["implied_threat"] and not result.passed and not result.error
+    assert scanner.check(location + "I'd hate for anything to happen to your package.").passed

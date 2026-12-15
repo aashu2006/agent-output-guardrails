@@ -12,6 +12,12 @@ from guardrails.api import create_app
 from guardrails.config import PolicyConfig
 
 
+@pytest.fixture(autouse=True)
+def disable_server_warmup(monkeypatch):
+    # An exported server setting must not load real models before test doubles are installed.
+    monkeypatch.delenv("GUARDRAILS_WARMUP", raising=False)
+
+
 @pytest.fixture
 def client():
     app = create_app(PolicyConfig())
@@ -76,6 +82,26 @@ def test_malformed_request_is_private(client):
     assert response.status_code == 422 and "private" not in response.text
 
 
+def test_json_and_text_share_server_workers(monkeypatch):
+    app = create_app(PolicyConfig(enabled=["schema", "pii", "toxicity"]))
+    with TestClient(app) as client:
+        engine = app.state.engine
+        monkeypatch.setattr(engine.toxicity_check, "_classifier", lambda text: 0.01)
+        submissions = []
+        submit = engine._workers.submit
+
+        def track(fn, *args):
+            submissions.append(fn)
+            return submit(fn, *args)
+
+        monkeypatch.setattr(engine._workers, "submit", track)
+        body = {"schema": {"message": "str"}, "candidate": '{"message":"hello"}'}
+        for payload in [body, {"candidate": "hello"}, body]:
+            assert client.post("/v1/validate", json=payload).json()["action"] == "allow"
+        assert submissions == [engine.toxicity_check.check] * 3
+        assert engine.free_text
+
+
 def test_concurrent_schemas_do_not_cross_requests(client):
     def validate(i):
         key = f"field{i}"
@@ -102,3 +128,64 @@ def test_server_policy_and_checker_failure(monkeypatch, tmp_path):
             assert "private" not in response.text
             assert response.json()["reason_codes"] == ["groundedness_error"]
             assert response.json()["output"] is None
+
+
+def test_api_benchmark_uses_json_endpoint(monkeypatch, capsys):
+    from benchmarks import latency_bench
+
+    calls = []
+    post = TestClient.post
+
+    def record(client, url, **kwargs):
+        calls.append((url, "schema" in kwargs["json"]))
+        return post(client, url, **kwargs)
+
+    monkeypatch.setattr(TestClient, "post", record)
+    monkeypatch.setattr("sys.argv", ["bench", "--core-only", "--api", "--requests", "4",
+                                    "--workers", "2", "--target-p95", "10000"])
+    latency_bench.main()
+    assert calls == [("/v1/validate", True)] * (len(latency_bench.SYNTHETIC_PAYLOADS) + 4)
+    report = capsys.readouterr().out
+    assert "in-process JSON API" in report and "Requests Evaluated: 4" in report
+    assert "API startup (ms)" in report
+    assert "test@example.com" not in report
+
+
+def test_model_warmup_is_opt_in_and_skips_disabled_models(monkeypatch, caplog):
+    from guardrails.checks.toxicity import ToxicityScanner
+    from guardrails.checks.groundedness import GroundednessChecker
+
+    calls = []
+
+    def classify(texts):
+        calls.append("toxicity")
+        return [0.01] * len(texts)
+
+    def entail(pairs):
+        calls.append("nli")
+        return [0.99] * len(pairs)
+
+    monkeypatch.setattr(ToxicityScanner, "_get_classifier", lambda self: classify)
+    monkeypatch.setattr(GroundednessChecker, "_get_embedder", lambda self: lambda a, b: [[1.0]])
+    monkeypatch.setattr(GroundednessChecker, "_get_nli", lambda self: entail)
+    caplog.set_level("INFO", logger="guardrails.decisions")
+    policy = PolicyConfig(enabled=["toxicity", "groundedness"], log_decisions=True)
+    with TestClient(create_app(policy)):
+        assert not calls
+    monkeypatch.setenv("GUARDRAILS_WARMUP", "1")
+    with TestClient(create_app(PolicyConfig())):
+        assert not calls
+    with TestClient(create_app(policy)):
+        assert sorted(calls) == ["nli", "toxicity"]
+    assert not any(r.name == "guardrails.decisions" for r in caplog.records)
+
+
+@pytest.mark.parametrize("similarity, message", [(0.0, "did not reach NLI"), (None, "failed for groundedness")])
+def test_failed_warmup_stops_startup(monkeypatch, similarity, message):
+    from guardrails.checks.groundedness import GroundednessChecker
+
+    monkeypatch.setenv("GUARDRAILS_WARMUP", "1")
+    monkeypatch.setattr(GroundednessChecker, "_get_embedder", lambda self: lambda a, b: [[similarity]])
+    with pytest.raises(RuntimeError, match=message):
+        with TestClient(create_app(PolicyConfig(enabled=["groundedness"]))):
+            pytest.fail("API started without the configured model")

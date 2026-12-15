@@ -6,16 +6,19 @@
 
 - Install the optional `api` extra for [HTTP validation](docs/API.md), health checks and interactive docs.
 - The server controls policy. The default setup needs no API key or ML weights.
+- Set `GUARDRAILS_WARMUP=1` to load enabled models before accepting requests.
 
 ### Python quickstart
 
 - Run `python examples/quickstart.py` after installing the package. It works offline.
+- Pass `schema=MyModel` to `engine.validate()` to change the schema for one call.
 - Open **Use in your app** after a playground check for Python, API and cURL examples.
 
 ### Performance
 
 - Engines reuse up to two worker threads. Call `close()` after the last request or use a context manager.
 - Set `cache_source_embeddings: true` in YAML to reuse vectors for a repeated source. The default is off.
+- Add `--api` to the latency benchmark to measure local API startup and request times.
 - Compare throughput and warm latency with `--workers`, `--long-source` and `--cache-source`.
 
 ### Detection updates

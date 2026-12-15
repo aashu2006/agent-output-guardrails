@@ -107,9 +107,6 @@ class GuardrailEngine:
     def _run_checks(
         self, candidate: str, checks: list[tuple[Guardrail, dict]],
     ) -> list[GuardrailResult]:
-        if len(checks) == 1:
-            check, ctx = checks[0]
-            return [check.check(candidate, ctx)]
         # PII is first when enabled. Scan it locally while the ML checks run.
         inline = checks[0][0] is self.pii_check
         background = checks[1:] if inline else checks
@@ -123,14 +120,16 @@ class GuardrailEngine:
         """Builds an engine with settings from a YAML file (see config/default.yaml)."""
         return cls(schema=schema, config=PolicyConfig.from_yaml(path), **kwargs)
 
-    def _log_decision(self, decision: Decision, request_id: str | None, attempt: int) -> None:
+    def _log_decision(
+        self, decision: Decision, request_id: str | None, attempt: int, *, free_text: bool,
+    ) -> None:
         if not self.config.log_decisions or not decision_log.isEnabledFor(logging.INFO):
             return
         checks = decision.metadata.get("checks", {})
         record = {
             "event": "guardrail_decision",
             "request_id": request_id or uuid.uuid4().hex,
-            "mode": "text" if self.free_text else "json",
+            "mode": "text" if free_text else "json",
             "attempt": attempt,
             "decision": decision.action.value,
             "failed_checks": [n for n, c in checks.items() if c.get("passed") is False or c.get("error")],
@@ -148,17 +147,19 @@ class GuardrailEngine:
         source: str | None = None,
         retries_left: int = 0,
         *,
+        schema: type[BaseModel] | None = None,
         request_id: str | None = None,
         attempt: int = 0,
     ) -> Decision:
-        """Validates one candidate. request_id / attempt only label the decision log line."""
+        """Validate one candidate. A supplied schema overrides the engine schema for this call only."""
         if self._closed:
             raise RuntimeError("GuardrailEngine is closed")
-        if self.schema_check is None:
+        schema_check = self.schema_check if schema is None else SchemaValidator(schema)
+        if schema_check is None:
             decision = self._validate_text(candidate, context, source, retries_left)
         else:
-            decision = self._validate_json(candidate, context, source, retries_left)
-        self._log_decision(decision, request_id, attempt)
+            decision = self._validate_json(candidate, context, source, retries_left, schema_check)
+        self._log_decision(decision, request_id, attempt, free_text=schema_check is None)
         return decision
 
     def _validate_json(
@@ -167,13 +168,14 @@ class GuardrailEngine:
         context: dict | None,
         source: str | None,
         retries_left: int,
+        schema_check: SchemaValidator,
     ) -> Decision:
         timings: dict[str, float] = {}
         t0 = time.perf_counter()
 
         # stage 1: schema gate (sequential - everything depends on it)
         t = time.perf_counter()
-        schema_result = self.schema_check.check(candidate)
+        schema_result = schema_check.check(candidate)
         timings["schema"] = time.perf_counter() - t
         results = [schema_result]
 
@@ -228,7 +230,7 @@ class GuardrailEngine:
             # redacted declared fields -> back through the schema -> model_dump_json, same shape
             # as ALLOW. If redaction broke a field constraint, fail closed.
             try:
-                decision.output = self.schema_check.schema.model_validate_json(
+                decision.output = schema_check.schema.model_validate_json(
                     decision.output
                 ).model_dump_json()
             except (ValidationError, ValueError):
@@ -323,7 +325,7 @@ class GuardrailEngine:
             if self.config.log_decisions:
                 logged = decision.model_copy(deep=True)
                 logged.metadata["provider_error"] = True
-                self._log_decision(logged, request_id, reask_engine.attempts)
+                self._log_decision(logged, request_id, reask_engine.attempts, free_text=self.free_text)
             return decision
 
         # 1. Initial generation

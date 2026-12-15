@@ -12,7 +12,11 @@ import importlib.util
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from contextlib import ExitStack
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 from pydantic import BaseModel
 
@@ -85,6 +89,13 @@ def build_engine(
     *, cache_source_embeddings: bool = False,
 ) -> tuple[GuardrailEngine, list[str], dict[str, str]]:
     """Returns (engine, enabled_stages, skipped_stages{stage: reason})."""
+    config, enabled, skipped = _benchmark_config(stages, cache_source_embeddings)
+    return GuardrailEngine(schema=BenchmarkSchema, config=config), enabled, skipped
+
+
+def _benchmark_config(
+    stages: tuple[str, ...], cache_source_embeddings: bool,
+) -> tuple[PolicyConfig, list[str], dict[str, str]]:
     enabled: list[str] = []
     skipped: dict[str, str] = {}
     for stage in stages:
@@ -96,8 +107,7 @@ def build_engine(
         enabled.append(stage)
 
     config = PolicyConfig(enabled=["schema", *enabled], cache_source_embeddings=cache_source_embeddings)
-    engine = GuardrailEngine(schema=BenchmarkSchema, config=config)
-    return engine, enabled, skipped
+    return config, enabled, skipped
 
 
 def percentile(data: list[float], p: float) -> float:
@@ -117,6 +127,8 @@ def run_latency_benchmark(
     p95_threshold_ms: float = 200.0,
     source: str | None = None,
     workers: int = 1,
+    *,
+    api_client: "TestClient | None" = None,
 ) -> dict[str, Any]:
     """Runs synthetic requests through the engine and calculates latency statistics."""
     if num_requests < 1 or workers < 1:
@@ -130,11 +142,24 @@ def run_latency_benchmark(
 
     def measure(payload: str) -> tuple[float, dict[str, float]]:
         t0 = time.perf_counter()
-        decision = engine.validate(payload, source=source)
-        elapsed = (time.perf_counter() - t0) * 1000.0
-        if any(c["error"] for c in decision.metadata["checks"].values()):
+        if api_client is None:
+            decision = engine.validate(payload, source=source)
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            timings = decision.timings
+            checks = decision.metadata["checks"]
+        else:
+            response = api_client.post("/v1/validate", json={
+                "candidate": payload, "source": source,
+                "schema": {"user_id": "str", "message": "str", "score": "float"},
+            })
+            elapsed = (time.perf_counter() - t0) * 1000.0
+            response.raise_for_status()
+            data = response.json()
+            timings = {k: ms / 1000 for k, ms in data["timings_ms"].items()}
+            checks = data["checks"]
+        if any(c["error"] for c in checks.values()):
             raise RuntimeError("A check failed during the benchmark")
-        return elapsed, decision.timings
+        return elapsed, timings
 
     # Keep lazy loading and the first pass over all payloads out of warm percentiles.
     first_ms, _ = measure(inputs[0])
@@ -168,6 +193,7 @@ def run_latency_benchmark(
         }
 
     return {
+        "mode": "in-process JSON API" if api_client is not None else "engine",
         "num_requests": num_requests,
         "first_ms": first_ms,
         "workers": workers,
@@ -195,7 +221,10 @@ def print_benchmark_report(stats: dict[str, Any], skipped: dict[str, str] | None
     print("      AGENT OUTPUT GUARDRAILS - LATENCY BENCHMARK REPORT      ")
     print("=" * 65)
     print(f"Requests Evaluated: {stats['num_requests']}")
+    print(f"Mode              : {stats['mode']}")
     print(f"Checks Enabled    : schema, {', '.join(stats['enabled_checks']) or '(none)'}")
+    if "startup_ms" in stats:
+        print(f"API startup (ms)  : {stats['startup_ms']:.2f} (excluded)")
     print(f"First call (ms)   : {stats['first_ms']:.2f} (excluded)")
     print(f"Concurrent callers: {stats['workers']}   Throughput: {stats['requests_per_second']:.1f} req/s")
     print(f"Source characters : {stats['source_chars']}   Embedding cache: {stats['cache_source_embeddings']}")
@@ -227,6 +256,7 @@ def print_benchmark_report(stats: dict[str, Any], skipped: dict[str, str] | None
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="GuardrailEngine Latency Benchmark Harness")
+    parser.add_argument("--api", action="store_true", help="Include in-process JSON API overhead")
     parser.add_argument("--requests", type=int, default=100, help="Number of synthetic requests (default: 100)")
     parser.add_argument("--target-p95", type=float, default=200.0, help="Target p95 latency threshold in ms (default: 200.0)")
     parser.add_argument("--workers", type=int, default=1, help="Concurrent callers sharing one engine")
@@ -242,12 +272,26 @@ def main() -> None:
         parser.error("source options require groundedness")
 
     stages = ("pii",) if args.core_only else ("pii", "toxicity", "groundedness")
-    engine, enabled, skipped = build_engine(stages, cache_source_embeddings=args.cache_source)
-    with engine:
-        if args.require_all and skipped:
-            parser.error(f"Required stages unavailable: {', '.join(skipped)}")
-        if (args.cache_source or args.long_source) and "groundedness" not in enabled:
-            parser.error("source options require groundedness")
+    config, enabled, skipped = _benchmark_config(stages, args.cache_source)
+    if args.require_all and skipped:
+        parser.error(f"Required stages unavailable: {', '.join(skipped)}")
+    if (args.cache_source or args.long_source) and "groundedness" not in enabled:
+        parser.error("source options require groundedness")
+    with ExitStack() as stack:
+        client = None
+        if args.api:
+            try:
+                from fastapi.testclient import TestClient
+                from guardrails.api import create_app
+            except (ImportError, RuntimeError):
+                parser.error("Install the api and dev extras to benchmark the API")
+            app = create_app(config)
+            start = time.perf_counter()
+            client = stack.enter_context(TestClient(app))
+            startup_ms = (time.perf_counter() - start) * 1000
+            engine = app.state.engine
+        else:
+            engine = stack.enter_context(GuardrailEngine(schema=BenchmarkSchema, config=config))
         source = None
         if args.long_source:
             source = BENCH_SOURCE + " " + " ".join(
@@ -255,8 +299,10 @@ def main() -> None:
             )
         stats = run_latency_benchmark(
             engine=engine, num_requests=args.requests, p95_threshold_ms=args.target_p95,
-            workers=args.workers, source=source,
+            workers=args.workers, source=source, api_client=client,
         )
+        if args.api:
+            stats["startup_ms"] = startup_ms
     print_benchmark_report(stats, skipped)
     if not stats["sla_passed"]:
         raise SystemExit(1)
