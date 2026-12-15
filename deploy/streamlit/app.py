@@ -39,10 +39,11 @@ from pydantic import BaseModel  # noqa: E402
 from agent_output_guardrails import (  # noqa: E402
     Action, Decision, FakeProvider, GeminiProvider, GuardrailEngine, LLMProvider, PolicyConfig,
 )
-from python_example import python_example  # noqa: E402
+from python_example import CORE_INSTALL, ML_INSTALL, python_example  # noqa: E402
 from agent_output_guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
 from agent_output_guardrails.schema_builder import SchemaSpecError, build_model  # noqa: E402
 
+PYPI_URL = "https://pypi.org/project/agent-output-guardrails/"
 REPO_URL = "https://github.com/aashu2006/agent-output-guardrails"
 
 ALL_CHECKS = ["schema", "pii", "toxicity", "groundedness"]
@@ -296,7 +297,11 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
   align-items: center; gap: 0 !important; }
 .st-key-theme_bar > div { width: auto !important; flex: 0 0 auto !important; }
 .st-key-theme_bar a[href] { color: var(--fg) !important; text-decoration: none;
-  padding: 6px 16px 6px 0; margin-right: 10px; border-right: 1px solid var(--border); }
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+.st-key-theme_bar a[href]:last-child { margin-right: 8px; padding-right: 16px;
+  background: linear-gradient(var(--border), var(--border)) right center / 1px 22px no-repeat; }
+.st-key-quick_install { padding-top: 1rem; }
+.st-key-quick_install [data-testid="stCode"] { margin-top: 6px; }
 .st-key-theme_bar button { min-height: 44px !important; padding: 0 6px !important; border: none !important;
   background: none !important; box-shadow: none !important; }
 .st-key-theme_bar button p { color: var(--muted) !important; }
@@ -330,11 +335,13 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
   .gd .wide { display: none; }
   .gd .tall { display: block; max-width: 420px; margin: 0 auto; }
 }
+@media (max-width: 740px) {
+  .st-key-theme_bar { position: static; margin-bottom: 6px; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-theme_bar) { align-self: flex-end; }
+}
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding: 0.5rem 1rem 3rem; }
   [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-val_examples) { gap: 1rem !important; }
-  .st-key-theme_bar { position: static; margin-bottom: 6px; }
-  [data-testid="stLayoutWrapper"]:has(> .st-key-theme_bar) { align-self: flex-end; }
   /* Keep every tab reachable, even with large text. */
   [data-testid="stBaseButton-secondary"], [data-testid="stExpander"] summary { min-height: 44px; }
   [data-testid="stTab"] p { font-size: 13px; }
@@ -1163,7 +1170,7 @@ def render_validation(res: dict) -> None:
 
 API_ENDPOINT = "http://127.0.0.1:8000/v1/validate"
 API_SETUP = (
-    'python -m pip install ".[api]"\n'
+    'python -m pip install "agent-output-guardrails[api]"\n'
     'python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log'
 )
 
@@ -1183,16 +1190,17 @@ def integration_panel(res: dict) -> None:
     with st.container(key="val_integration"), st.expander("Use in your app"):
         python, api, curl = st.tabs(["Python", "API", "cURL"])
         with python:
-            note("From the repo root, use Python 3.10 or newer.")
-            st.code(install, language="bash")
+            note("Use Python 3.10+. Models download on first use." if install == ML_INSTALL else
+                 "Use Python 3.10+.")
+            st.code(install, language="bash", wrap_lines=True)
             note("Uses your checks and sample data." if free_text else
                  "Uses your checks and schema with sample data. Review the schema before sharing.")
             st.code(code, language="python")
 
         for tab in (api, curl):
             with tab:
-                note("Run from the repo root. Keep the server on localhost because it has no authentication.")
-                st.code(API_SETUP, language="bash")
+                note("Use Python 3.10+. Keep the server on localhost because it has no authentication.")
+                st.code(API_SETUP, language="bash", wrap_lines=True)
                 note("By default, the API checks personal data and any schema you send. "
                      "Toxicity and source checks are off.")
                 if tab is api:
@@ -1229,6 +1237,9 @@ def validation_guide(json_mode: bool) -> None:
               "Try the sample or paste a reply, then press <strong>Check</strong>.")
     html_block(f'<div class="g-decision"><div class="word">What gets checked</div>'
                f'<div class="why">{prompt}</div><dl class="g-guide">{rows}</dl></div>')
+    with st.container(key="quick_install", gap=None):
+        note("Install for Python 3.10+")
+        st.code(CORE_INSTALL, language="bash", wrap_lines=True)
 
 
 @st.fragment
@@ -1339,7 +1350,8 @@ html_block(f'<style>.st-key-theme_{st.session_state["theme"]} button p '
            '{ color: var(--fg) !important; font-weight: bold; }</style>')
 with st.container(key="masthead", gap=None):
     with st.container(key="theme_bar", horizontal=True, gap=None, width="content"):
-        html_block(f'<a href="{REPO_URL}" target="_blank" rel="noreferrer">GitHub</a>')
+        html_block(f'<a href="{REPO_URL}" target="_blank" rel="noreferrer">GitHub</a>'
+                   f'<a href="{PYPI_URL}" target="_blank" rel="noreferrer">PyPI</a>')
         for mode in ("light", "dark"):
             st.button(mode.title(), key=f"theme_{mode}", type="tertiary", on_click=_set_theme, args=(mode,))
     html_block('<h1 class="g-title">agent output guardrails</h1>')

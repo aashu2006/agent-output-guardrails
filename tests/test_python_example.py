@@ -23,7 +23,7 @@ def test_quickstart(capsys):
 
 def test_core_example_runs_without_ml(capsys):
     install, code = python_example(PolicyConfig(), None, False)
-    assert install == "python -m pip install ."
+    assert install == "python -m pip install agent-output-guardrails"
     assert "schema" not in code and "source" not in code
     exec(code, {})
     assert capsys.readouterr().out.strip() == "Email me at [REDACTED_EMAIL]"
@@ -45,7 +45,7 @@ def test_configuration_matches_available_checks():
     config = PolicyConfig(enabled=["schema", "pii", "toxicity"], toxicity_threshold=0.72,
                           groundedness_on_missing_source="skip", pii_categories=["phone"])
     install, code = python_example(config, None, True)
-    assert ".[ml]" in install
+    assert install == 'python -m pip install "agent-output-guardrails[ml]"'
     assert "groundedness" not in code and "source" not in code
     assert "toxicity_threshold=0.72" in code and "pii_categories=['phone']" in code
     compile(code, "<example>", "exec")
@@ -57,7 +57,7 @@ def test_groundedness_example_falls_back_when_blocked(capsys):
     pytest.importorskip("transformers")
     config = PolicyConfig(enabled=["pii", "groundedness"], groundedness_on_missing_source="skip")
     install, code = python_example(config, None, True)
-    assert ".[ml]" in install
+    assert install == 'python -m pip install "agent-output-guardrails[ml]"'
     namespace = {}
     exec(code, namespace)
     assert namespace["config"] == config
