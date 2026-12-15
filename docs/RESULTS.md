@@ -36,7 +36,7 @@ The long test adds 40 sentences and reuses the same source. Caching helped most 
 
 ### JSON API · 15 December 2026
 
-Each run used 100 warm synthetic requests, one caller and no embedding cache on an Apple M5 (10 cores, 24 GB), macOS 27.2.1, Python 3.14.7 and four PyTorch CPU threads. Add `--api` to the [README benchmarks](../README.md) to run FastAPI in process.
+Each run used 100 warm synthetic requests, one caller and no embedding cache on an Apple M5 (10 cores, 24 GB), macOS 27.2.1, Python 3.14.7 and four PyTorch CPU threads. Add `--api` to the [latency commands](README.md#run-the-checks) to run FastAPI in process.
 
 | Checks | Engine p95 | JSON API p95 |
 |---|---:|---:|
@@ -87,7 +87,7 @@ python -m benchmarks.latency_bench --require-all --long-source --requests 18
 python -m benchmarks.latency_bench --require-all --long-source --requests 18 --cache-source
 ```
 
-See the [README](../README.md#run-the-checks) for both latency commands.
+See the [README](README.md#run-the-checks) for both latency commands.
 
 <details>
 <summary>Earlier measurements · 30 November 2026</summary>
