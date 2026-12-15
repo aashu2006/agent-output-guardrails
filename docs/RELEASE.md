@@ -2,7 +2,7 @@
 
 ## Tested setup
 
-The [quickstart](../README.md#try-it-in-your-app) installs the local checkout. The [PyPI page](PYPI.md) shows the install command for publication.
+The [quickstart](../README.md) installs from [PyPI](https://pypi.org/project/agent-output-guardrails/). Use the [local setup](README.md#run-the-checks) to test changes before release.
 
 Tested on macOS with Python 3.14.7. See [pyproject.toml](../pyproject.toml) for supported dependency ranges.
 
@@ -28,7 +28,7 @@ All three model cards list Apache 2.0. The project code uses [Apache 2.0](../LIC
 ## Release checklist
 
 1. Review the changes on `dev`. Match the version in `pyproject.toml` and `CHANGELOG.md`.
-2. Run the [core and offline checks](../README.md#run-the-checks). Install `.[ml]` for model tests. Record skips, failures and latency in [Results](RESULTS.md).
+2. Run the [core and offline checks](README.md#run-the-checks). Install `.[ml]` for model tests. Record skips, failures and latency in [Results](RESULTS.md).
 3. Check that the wheel ships only the `agent_output_guardrails` import package. The distribution name stays `agent-output-guardrails`.
 4. Build from a clean checkout with an empty `dist/` directory.
 
@@ -39,4 +39,4 @@ python -m twine check --strict dist/*
 ```
 
 5. Install the wheel in a fresh environment. Run `python -m pip check` and the PyPI example outside the checkout.
-6. After review, merge into `main`. Repeat the build and checks on the release commit. Tag it and publish the verified files only after approval. Verify a clean install from PyPI before updating the README install command.
+6. After review, merge into `main`. Repeat the build and checks on the release commit. Tag it and publish the verified files only after approval. Verify a clean install from PyPI before announcing the release.

@@ -1,6 +1,6 @@
 # Technical reference
 
-[Response flow](HLD.md) · [Default settings](../config/default.yaml) · [Run locally](../README.md#try-it-locally)
+[Response flow](HLD.md) · [Default settings](../config/default.yaml) · [Run locally](README.md#run-the-checks)
 
 ## Decisions
 

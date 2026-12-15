@@ -1,6 +1,11 @@
 # Local API
 
-[Start the server](../README.md#use-http) and open [the docs](http://127.0.0.1:8000/docs). Expand **POST /v1/validate**, choose **Try it out**, then **Execute**.
+```bash
+python -m pip install "agent-output-guardrails[api]"
+python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Open [the docs](http://127.0.0.1:8000/docs). Expand **POST /v1/validate**, choose **Try it out**, then **Execute**.
 
 ## Check a reply
 
@@ -28,11 +33,11 @@ On other errors, show a fallback. Never fall back to the original model response
 - `checks` reports coverage. `reason_codes` explains the action. `timings_ms` measures engine time.
 - The API validates one answer. It never calls a model provider for retries.
 
-Text and JSON share one engine per server process. Model checks share two workers. Add `--api` to the [latency commands](../README.md) to include schema building and FastAPI handling in process. Network time is excluded.
+Text and JSON share one engine per server process. Model checks share two workers. Add `--api` to the [latency commands](README.md#run-the-checks) to include schema building and FastAPI handling in process. Network time is excluded.
 
 ## Enable source checks
 
-Install `.[api,ml]` and make a local copy of [default.yaml](../config/default.yaml). Change its enabled checks to `[schema, pii, groundedness]` and restart the server.
+Install `agent-output-guardrails[api,ml]` and make a local copy of [default.yaml](../config/default.yaml). Change its enabled checks to `[schema, pii, groundedness]` and restart the server.
 
 ```bash
 GUARDRAILS_CONFIG=/path/to/policy.yaml python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --no-access-log
