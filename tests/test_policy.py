@@ -1,6 +1,6 @@
-from guardrails.results import GuardrailResult
-from guardrails.aggregator import AggregatedResults
-from guardrails.policy import PolicyEngine, Action
+from agent_output_guardrails.results import GuardrailResult
+from agent_output_guardrails.aggregator import AggregatedResults
+from agent_output_guardrails.policy import PolicyEngine, Action
 
 engine = PolicyEngine()
 
@@ -107,8 +107,8 @@ def test_toxicity_beats_groundedness_fail():
 
 def test_modify_decision_never_contains_raw_email():
     from pydantic import BaseModel
-    from guardrails.config import PolicyConfig
-    from guardrails.engine import GuardrailEngine
+    from agent_output_guardrails.config import PolicyConfig
+    from agent_output_guardrails.engine import GuardrailEngine
 
     class Contact(BaseModel):
         email: str
@@ -164,8 +164,8 @@ def test_missing_source_blocks_without_reask():
 
 def test_engine_groundedness_enabled_without_source_fails_closed():
     from pydantic import BaseModel
-    from guardrails.config import PolicyConfig
-    from guardrails.engine import GuardrailEngine
+    from agent_output_guardrails.config import PolicyConfig
+    from agent_output_guardrails.engine import GuardrailEngine
 
     class Answer(BaseModel):
         answer: str

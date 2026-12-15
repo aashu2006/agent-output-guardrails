@@ -24,7 +24,7 @@ class PolicyConfig(BaseModel):
     groundedness_on_missing_source: Literal["block", "skip"] = "block"
     toxicity_threshold: float = Field(0.8, ge=0, le=1)
     max_retries: int = 2
-    # one JSON line per decision on the "guardrails.decisions" logger (off by default)
+    # one JSON line per decision on the "agent_output_guardrails.decisions" logger (off by default)
     log_decisions: bool = False
 
     @classmethod

@@ -2,8 +2,8 @@ import json
 import math
 import re
 from pydantic import BaseModel, ValidationError
-from guardrails.base import Guardrail
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.results import GuardrailResult
 
 _FENCE_RE = re.compile(r"```[A-Za-z0-9_-]*[ \t]*\n?(.*?)\n?[ \t]*```", flags=re.DOTALL)
 

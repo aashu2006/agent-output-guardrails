@@ -1,6 +1,6 @@
 # Results
 
-On 14 December 2026, all [61 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
+On 15 December 2026, all [68 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
 
 ## Source checks
 
@@ -34,6 +34,40 @@ A later run with both local servers running measured 0.38 ms p95 for schema and 
 
 The long test adds 40 sentences and reuses the same source. Caching helped most here. It defaults to off. Cached and baseline decisions matched on all 207 source checks.
 
+### JSON API · 15 December 2026
+
+Each run used 100 warm synthetic requests, one caller and no embedding cache on an Apple M5 (10 cores, 24 GB), macOS 27.2.1, Python 3.14.7 and four PyTorch CPU threads. Add `--api` to the [README benchmarks](../README.md) to run FastAPI in process.
+
+| Checks | Engine p95 | JSON API p95 |
+|---|---:|---:|
+| Schema and PII | 0.78 ms | 15.13 ms |
+| Plus toxicity and groundedness | 43.32 ms | 366.57 ms |
+
+Load varied between runs. The API’s parallel checks alone took 350.24 ms at p95. The first full call took 4.21 s in the engine run and 17.12 s in the API run.
+
+JSON requests now share the server’s worker pool. Outputs, actions, reason codes and check statuses matched before and after with one and four callers. We saw no consistent speedup.
+
+### Optional API warmup
+
+On the same Mac under lighter load, all four checks ran with cached model files and four PyTorch threads. Each run used a fresh process and 100 warm requests per caller setting.
+
+| Loading | API startup | First request | Warm p95, one caller | Warm p95, four callers |
+|---|---:|---:|---:|---:|
+| On demand | 19 ms | 3,239 ms | 31 ms | 116 ms |
+| [At startup](API.md#warm-up-models), two runs | 1,863–1,937 ms | 24–26 ms | 30–32 ms | 105–106 ms |
+
+Warmup moves model loading before the first request. Peak process memory was about 1.1 GiB. Decisions matched across runs.
+
+Final check on the same Mac with 100 warm requests and one caller each. Engine p95 was 0.19 ms for schema and PII and 29.28 ms for all four checks. The warmed API reached 29.47 ms p95 with all four checks.
+
+### Concurrent requests
+
+On the same M5 with all four checks, four callers completed 384 warm API requests at 26.7 requests/s and 182 ms p95. Two shorter bursts of 48 requests with 16 callers reached 524–539 ms p95. Resident memory went from 1,065 MiB after warmup to 1,072 MiB after the burst series.
+
+Load varied. Across two heavier-load runs per setup (100 warm requests, one caller), engine p95 was 0.21–0.83 ms for schema and PII. All four checks took 89–325 ms at p95, above the 50 ms target.
+
+A local experiment paired two simultaneous toxicity inputs. With mixed safe and toxic replies, two runs of 96 inputs per mode measured 15–18 inputs/s both ways. Threshold decisions matched. Cross-request batching stays off.
+
 ## Known limits
 
 - **Multiple numbers.** The held-out miss assigned March’s observation count to April. Both numbers appeared in the source.
@@ -47,6 +81,7 @@ The long test adds 40 sentences and reuses the same source. Caching helped most 
 export HF_HUB_OFFLINE=1
 python -m benchmarks.groundedness_eval --all
 python -m pytest tests/redteam --run-slow
+GUARDRAILS_WARMUP=1 python -m benchmarks.latency_bench --api --require-all --workers 4 --requests 384
 python -m benchmarks.latency_bench --require-all --workers 4 --requests 48
 python -m benchmarks.latency_bench --require-all --long-source --requests 18
 python -m benchmarks.latency_bench --require-all --long-source --requests 18 --cache-source

@@ -4,7 +4,7 @@
 
 ## Decisions
 
-`GuardrailEngine.validate()` checks one answer. Each checker returns a `GuardrailResult`. The policy combines these into a `Decision` with an action, reason, output, timings and metadata.
+`GuardrailEngine.validate()` checks one answer. Pass `schema=MyModel` to override the schema for that call only. Each checker returns a `GuardrailResult`. The policy combines these into a `Decision` with an action, reason, output, timings and metadata.
 
 Only `allow` and `modify` return output. JSON output comes from the validated model. The engine validates redacted JSON again before returning it.
 
@@ -23,9 +23,9 @@ A missing entry means the engine reported no result for that check. Summaries ca
 
 ## JSON and schemas
 
-[SchemaValidator](../src/guardrails/checks/schema.py) tries raw JSON first. If parsing fails, it can extract one fenced block. Multiple fences, duplicate keys and nonfinite numbers fail. Pydantic then validates the result. Error summaries omit rejected values.
+[SchemaValidator](../src/agent_output_guardrails/checks/schema.py) tries raw JSON first. If parsing fails, it can extract one fenced block. Multiple fences, duplicate keys and nonfinite numbers fail. Pydantic then validates the result. Error summaries omit rejected values.
 
-Use [build_model](../src/guardrails/schema_builder.py) for dynamic schemas. It accepts a field map like `{"name":"str","age":"int?"}` or a subset of JSON Schema.
+Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic schemas. It accepts a field map like `{"name":"str","age":"int?"}` or a subset of JSON Schema.
 
 - Field maps support scalars, lists, dictionaries and nested objects. A trailing `?` makes a field optional.
 - JSON Schema supports enums, nullable types, arrays and objects. References and `anyOf` or `oneOf` raise `SchemaSpecError`.
@@ -33,7 +33,7 @@ Use [build_model](../src/guardrails/schema_builder.py) for dynamic schemas. It a
 
 ## Personal data
 
-[PIIScanner](../src/guardrails/checks/pii.py) checks enabled categories in the order below. Earlier matches win overlaps.
+[PIIScanner](../src/agent_output_guardrails/checks/pii.py) checks enabled categories in the order below. Earlier matches win overlaps.
 
 | Category | What matches | Replacement |
 |---|---|---|
@@ -55,7 +55,7 @@ The scanner ignores invisible characters while matching and replaces spans in th
 
 ## Toxicity
 
-[ToxicityScanner](../src/guardrails/checks/toxicity.py) runs `unitary/toxic-bert` on each JSON string value or the raw answer. It uses 64-token windows with 16 tokens of overlap. Without tokenizer offsets it uses 48 words with 12 words of overlap.
+[ToxicityScanner](../src/agent_output_guardrails/checks/toxicity.py) runs `unitary/toxic-bert` on each JSON string value or the raw answer. It uses 64-token windows with 16 tokens of overlap. Without tokenizer offsets it uses 48 words with 12 words of overlap.
 
 For long replies the scanner also scores short sentences. It keeps the original text and scores variants of words with digit substitutions. A separate rule checks for a location claim followed closely by implied harm. It can block below the model threshold and sets `implied_threat` without changing the score.
 
@@ -63,7 +63,7 @@ The highest score across labels and windows wins. A score of 0.8 or higher block
 
 ## Groundedness
 
-[GroundednessChecker](../src/guardrails/checks/groundedness.py) checks whether the source supports each extracted claim.
+[GroundednessChecker](../src/agent_output_guardrails/checks/groundedness.py) checks whether the source supports each extracted claim.
 
 1. Split text into sentences and strip leading filler. Skip questions, chatter and fragments under four words unless the fragment contains a number at a word boundary.
 2. Split the source into overlapping two-sentence windows. With no chunk cap, the default checker also considers three sentences when the first and third share terms with the claim and the third starts with a likely reference. Long sentences fall back to 200-word chunks with 40 words of overlap.
@@ -83,21 +83,21 @@ The cache stores no raw text. Treat embeddings as sensitive and keep engines sep
 
 ## Worker lifetime
 
-An engine runs a single check inline. With multiple checks it runs PII locally and reuses up to two worker threads for the others. This limit applies per engine. Use the engine as a context manager or call `close()` once callers finish. Closing releases workers and clears the engine’s own cache.
+PII runs inline. Each engine shares up to two workers across requests for toxicity and groundedness, even when only one model check is enabled. Use the engine as a context manager or call `close()` once callers finish. Closing releases workers and clears the engine’s own cache.
 
 ## Retries and providers
 
-[run()](../src/guardrails/engine.py) needs a provider implementing `complete(prompt, **kwargs) -> str`. The default budget allows three calls to `complete`, including the first. Each retry checks the new response from scratch.
+[run()](../src/agent_output_guardrails/engine.py) needs a provider implementing `complete(prompt, **kwargs) -> str`. The default budget allows three calls to `complete`, including the first. Each retry checks the new response from scratch.
 
-The [repair prompt](../src/guardrails/reask.py) includes the original prompt, policy feedback, the redacted previous answer and any supplied source. It rewrites section-like headers in feedback, previous answers and source text. Review prompts and sources before sending them to a provider.
+The [repair prompt](../src/agent_output_guardrails/reask.py) includes the original prompt, policy feedback, the redacted previous answer and any supplied source. It rewrites section-like headers in feedback, previous answers and source text. Review prompts and sources before sending them to a provider.
 
 - `FakeProvider` returns scripted answers in order and records call history.
-- `GeminiProvider` needs the `llm` extra and an API key. It can retry timeouts and server errors or switch models within one call. See [provider rules](../src/guardrails/providers.py).
+- `GeminiProvider` needs the `llm` extra and an API key. It can retry timeouts and server errors or switch models within one call. See [provider rules](../src/agent_output_guardrails/providers.py).
 
 Provider exceptions block the answer. The final decision records retries used in `metadata["attempts"]` and elapsed seconds in `timings["total_run"]`.
 
 ## Logs
 
-Set `log_decisions: true` and configure an INFO handler on `guardrails.decisions`. Each attempt logs a JSON record with the request ID, mode, attempt, action, failed checks, reason codes and timings in milliseconds. Toxicity blocks include an incident ID.
+Set `log_decisions: true` and configure an INFO handler on `agent_output_guardrails.decisions`. Each attempt logs a JSON record with the request ID, mode, attempt, action, failed checks, reason codes and timings in milliseconds. Toxicity blocks include an incident ID.
 
 Use an opaque request ID. Keep prompts, answers, sources and personal data out of logs. See [logging tests](../tests/test_logging.py).

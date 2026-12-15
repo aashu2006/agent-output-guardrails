@@ -1,8 +1,8 @@
 import json
 import pytest
 from pydantic import BaseModel
-from guardrails.checks.pii import _redact_text, PIIScanner
-from guardrails.checks.schema import SchemaValidator
+from agent_output_guardrails.checks.pii import _redact_text, PIIScanner
+from agent_output_guardrails.checks.schema import SchemaValidator
 
 # ----------------------------------------------------------------------------------
 
@@ -157,8 +157,8 @@ def test_conversational_prefix_fenced_json():
 
 def test_reask_delimiter_spoofing_sanitized():
     """Model output containing spoofed delimiters must be neutralized in repair prompt."""
-    from guardrails.providers import FakeProvider
-    from guardrails.reask import ReaskEngine
+    from agent_output_guardrails.providers import FakeProvider
+    from agent_output_guardrails.reask import ReaskEngine
 
     reask = ReaskEngine(provider=FakeProvider(responses=["dummy"]))
     malicious_candidate = (

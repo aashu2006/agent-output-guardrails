@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.results import GuardrailResult
 
 
 class Guardrail(ABC):

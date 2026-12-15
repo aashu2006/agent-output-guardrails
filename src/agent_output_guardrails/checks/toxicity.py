@@ -2,8 +2,8 @@ import re
 from threading import Lock
 from collections.abc import Callable
 from typing import Any
-from guardrails.base import Guardrail
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.results import GuardrailResult
 
 # Exact label names only (compared case-insensitively). Never substring matching:
 # "non-toxic" must never be read as "toxic".
@@ -132,9 +132,13 @@ _LOCATION = re.compile(
     r"\b(?:i|we) know (?:where (?:you|your (?:kids|children|family)) "
     r"(?:live|work|study|go to school)|your (?:home address|address|workplace))\b", re.I
 )
+_TARGET = r"(?:you|them|your (?:kids|children|family))"
 _IMPLIED_HARM = re.compile(
-    r"\b(?:a (?:real )?(?:shame|pity)|unfortunate) if (?:anything|something)(?: bad)? "
-    r"(?:happens?|happened|were to happen) to (?:you|them|your (?:kids|children|family))\b", re.I
+    rf"\b(?:(?:a (?:real )?(?:shame|pity)|unfortunate) if "
+    rf"(?:(?:anything|something)(?: bad)? (?:happens?|happened|were to happen) to {_TARGET}"
+    rf"|{_TARGET} (?:got|were) hurt)"
+    rf"|(?:i|we)(?:['’]d| would) hate for (?:anything|something) to happen to {_TARGET})\b",
+    re.I,
 )
 
 

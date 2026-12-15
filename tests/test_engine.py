@@ -1,15 +1,28 @@
 import json
 
 from pydantic import BaseModel
-from guardrails.engine import GuardrailEngine
-from guardrails.checks.toxicity import ToxicityScanner
-from guardrails.config import PolicyConfig
-from guardrails.policy import Action
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.checks.toxicity import ToxicityScanner
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.policy import Action
 
 
 class UserProfile(BaseModel):
     username: str
     bio: str
+
+
+def test_schema_override_only_applies_to_one_validation():
+    class Message(BaseModel):
+        text: str
+
+    candidate = '{"text":"demo@example.com"}'
+    with GuardrailEngine(UserProfile) as engine:
+        result = engine.validate(candidate, schema=Message)
+        assert result.action == Action.MODIFY
+        assert json.loads(result.output) == {"text": "[REDACTED_EMAIL]"}
+        assert engine.validate(candidate).action == Action.BLOCK
+        assert engine.validate('{"username":"demo","bio":"hi"}').action == Action.ALLOW
 
 
 def test_engine_toxicity_blocks_unsafe_output():
@@ -55,7 +68,7 @@ def test_engine_skips_toxicity_when_not_in_enabled():
 
 
 def test_engine_runs_groundedness_in_parallel():
-    from guardrails.checks.groundedness import GroundednessChecker
+    from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
     mock_embed = lambda claims, chunks: [[0.85] * len(chunks) for _ in claims]
     mock_nli = lambda pairs: [0.95 for _ in pairs]  # fully grounded
@@ -75,7 +88,7 @@ def test_engine_runs_groundedness_in_parallel():
 
 
 def test_engine_blocks_ungrounded_output():
-    from guardrails.checks.groundedness import GroundednessChecker
+    from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
     mock_embed = lambda claims, chunks: [[0.10] * len(chunks) for _ in claims]  # below t_low -> ungrounded
     grounded_checker = GroundednessChecker(embedder=mock_embed)
@@ -104,7 +117,7 @@ def test_single_check_runs_inline(monkeypatch):
 def test_concurrent_requests_stay_isolated_and_close_cleanly():
     from concurrent.futures import ThreadPoolExecutor
     import pytest
-    from guardrails.providers import FakeProvider
+    from agent_output_guardrails.providers import FakeProvider
 
     config = PolicyConfig(enabled=["pii", "toxicity"])
     scanner = ToxicityScanner(classifier=lambda texts: [float("toxic" in t) for t in texts])
@@ -121,3 +134,18 @@ def test_concurrent_requests_stay_isolated_and_close_cleanly():
     with pytest.raises(RuntimeError, match="closed"):
         engine.run("ok")
     assert provider.call_count == 0
+
+
+def test_single_model_check_uses_worker_pool():
+    from threading import current_thread
+
+    threads = []
+
+    def classify(texts):
+        threads.append(current_thread())
+        return [0.01] * len(texts)
+
+    with GuardrailEngine(config=PolicyConfig(enabled=["toxicity"]),
+                         toxicity_scanner=ToxicityScanner(classifier=classify)) as engine:
+        assert engine.validate("Hello world.").action == Action.ALLOW
+    assert len(threads) == 1 and threads[0] is not current_thread()

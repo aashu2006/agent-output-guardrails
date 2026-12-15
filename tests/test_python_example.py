@@ -1,11 +1,14 @@
 """Execute snippets built from synthetic fixtures only."""
 import json
 import runpy
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from deploy.streamlit.python_example import python_example
-from guardrails import Action, PolicyConfig
+from agent_output_guardrails import Action, PolicyConfig
 
 
 def test_quickstart(capsys):
@@ -60,3 +63,26 @@ def test_groundedness_example_falls_back_when_blocked(capsys):
     assert namespace["decision"].action == Action.BLOCK
     assert namespace["decision"].metadata["checks"]["groundedness"]["status"] == "failed"
     assert capsys.readouterr().out.strip() == "Answer unavailable."
+
+
+@pytest.mark.parametrize("filename", ["README.md", "docs/PYPI.md"])
+def test_readme_quickstart_matches_displayed_output(capsys, filename):
+    readme = (Path(__file__).resolve().parents[1] / filename).read_text(encoding="utf-8")
+    code = readme.split("```python\n", 1)[1].split("```", 1)[0]
+    expected = readme.split("```text\n", 1)[1].split("```", 1)[0]
+    exec(code, {})
+    assert capsys.readouterr().out == expected
+
+
+def test_core_import_is_independent_of_guardrails(tmp_path):
+    src = Path(__file__).resolve().parents[1] / "src"
+    code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.modules['guardrails'] = None
+from agent_output_guardrails import GuardrailEngine
+
+with GuardrailEngine() as engine:
+    assert engine.validate('Hello').output == 'Hello'
+"""
+    subprocess.run([sys.executable, "-I", "-c", code, str(src)], cwd=tmp_path, check=True)

@@ -9,8 +9,8 @@ from benchmarks.latency_bench import (
     build_engine,
     run_latency_benchmark,
 )
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
 
 
 def _pii_engine():

@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
-from guardrails.policy import Action
-from guardrails.providers import FakeProvider
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.policy import Action
+from agent_output_guardrails.providers import FakeProvider
 
 pytest.importorskip("yaml")
 

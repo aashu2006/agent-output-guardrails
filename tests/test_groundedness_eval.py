@@ -4,7 +4,7 @@ from collections import Counter
 import pytest
 
 from benchmarks.groundedness_eval import evaluate, load_items, source_size
-from guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
 
 def test_dataset_is_30_balanced_items():

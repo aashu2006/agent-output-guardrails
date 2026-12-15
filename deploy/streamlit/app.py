@@ -36,12 +36,12 @@ from typing import Any  # noqa: E402
 import streamlit as st  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from guardrails import (  # noqa: E402
+from agent_output_guardrails import (  # noqa: E402
     Action, Decision, FakeProvider, GeminiProvider, GuardrailEngine, LLMProvider, PolicyConfig,
 )
 from python_example import python_example  # noqa: E402
-from guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
-from guardrails.schema_builder import SchemaSpecError, build_model  # noqa: E402
+from agent_output_guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
+from agent_output_guardrails.schema_builder import SchemaSpecError, build_model  # noqa: E402
 
 REPO_URL = "https://github.com/aashu2006/agent-output-guardrails"
 
@@ -1164,7 +1164,7 @@ def render_validation(res: dict) -> None:
 API_ENDPOINT = "http://127.0.0.1:8000/v1/validate"
 API_SETUP = (
     'python -m pip install ".[api]"\n'
-    'python -m uvicorn guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log'
+    'python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log'
 )
 
 

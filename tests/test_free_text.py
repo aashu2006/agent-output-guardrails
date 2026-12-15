@@ -1,12 +1,12 @@
 """Free-text mode: GuardrailEngine(schema=None). No schema gate, checks run on plain text."""
 from pydantic import BaseModel
 
-from guardrails.checks.groundedness import GroundednessChecker
-from guardrails.checks.toxicity import ToxicityScanner
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
-from guardrails.policy import Action
-from guardrails.providers import FakeProvider
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.checks.toxicity import ToxicityScanner
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.policy import Action
+from agent_output_guardrails.providers import FakeProvider
 
 SOURCE = "Acme Corp was founded in 2012 by Sarah Jenkins. The invoice of $4,999 is due December 31."
 GROUNDED = "Acme Corp was founded in 2012 by Sarah Jenkins."

@@ -2,7 +2,7 @@ import re
 import uuid
 from enum import Enum
 from pydantic import BaseModel, Field
-from guardrails.aggregator import AggregatedResults
+from agent_output_guardrails.aggregator import AggregatedResults
 
 
 class Action(str, Enum):

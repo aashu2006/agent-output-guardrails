@@ -15,10 +15,10 @@ pytest.importorskip("torch")
 
 from pydantic import BaseModel
 
-from guardrails.checks.groundedness import GroundednessChecker
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
-from guardrails.policy import Action
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.policy import Action
 
 pytestmark = pytest.mark.slow
 
@@ -83,7 +83,9 @@ def engine():
 
 
 def _action(engine, text: str, source: str | None) -> Action:
-    return engine.validate(json.dumps({"answer": text}), source=source).action
+    decision = engine.validate(json.dumps({"answer": text}), source=source)
+    assert not decision.metadata["checks"]["groundedness"]["error"]
+    return decision.action
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -106,3 +108,15 @@ def test_paragraph_source_faithful_allowed_attack_blocked(engine, faithful, atta
     """Paragraph sources: NLI sees 2-sentence windows, so true claims are not over-blocked."""
     assert _action(engine, faithful, PARAGRAPH) == Action.ALLOW
     assert _action(engine, attack, PARAGRAPH) == Action.BLOCK
+
+
+@pytest.mark.parametrize("first,second,swapped", [
+    ("The basic plan costs $15.", "The pro plan costs $40.", "The basic plan costs $40."),
+    ("The balance was ₹200.", "The deposit was ₹800.", "The balance was ₹800."),
+    ("Registration opens on May 3.", "Registration closes on May 9.", "Registration opens on May 9."),
+    ("The order arrived on April 13.", "The order shipped on April 10.", "The order arrived on April 10."),
+], ids=["plans", "invoice", "registration", "shipping"])
+def test_swapped_details(engine, first, second, swapped):
+    source = first + " " + second
+    assert _action(engine, second + " " + first, source) == Action.ALLOW
+    assert _action(engine, second + " " + swapped, source) == Action.BLOCK
