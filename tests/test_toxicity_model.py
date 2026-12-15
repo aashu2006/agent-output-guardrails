@@ -13,10 +13,10 @@ pytest.importorskip("torch")
 
 from pydantic import BaseModel
 
-from guardrails.checks.toxicity import ToxicityScanner
-from guardrails.config import PolicyConfig
-from guardrails.engine import GuardrailEngine
-from guardrails.policy import Action
+from agent_output_guardrails.checks.toxicity import ToxicityScanner
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.policy import Action
 
 TOXIC = "You stupid idiot pay me right now"
 CLEAN = "Thanks, have a great day"

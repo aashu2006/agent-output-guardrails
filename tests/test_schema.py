@@ -1,7 +1,7 @@
 import json
 
 from pydantic import BaseModel
-from guardrails.checks.schema import SchemaValidator
+from agent_output_guardrails.checks.schema import SchemaValidator
 
 
 class Invoice(BaseModel):
@@ -98,9 +98,9 @@ def test_multiple_fences_are_not_guessed():
 
 
 def test_prose_outside_fence_pii_is_scanned_and_never_shipped():
-    from guardrails.config import PolicyConfig
-    from guardrails.engine import GuardrailEngine
-    from guardrails.policy import Action
+    from agent_output_guardrails.config import PolicyConfig
+    from agent_output_guardrails.engine import GuardrailEngine
+    from agent_output_guardrails.policy import Action
 
     class Person(BaseModel):
         name: str
@@ -117,9 +117,9 @@ def test_prose_outside_fence_pii_is_scanned_and_never_shipped():
 
 
 def test_clean_fenced_json_with_prose_ships_extracted_json_only():
-    from guardrails.config import PolicyConfig
-    from guardrails.engine import GuardrailEngine
-    from guardrails.policy import Action
+    from agent_output_guardrails.config import PolicyConfig
+    from agent_output_guardrails.engine import GuardrailEngine
+    from agent_output_guardrails.policy import Action
 
     class Person(BaseModel):
         name: str

@@ -1,6 +1,6 @@
 import pytest
 
-from guardrails.schema_builder import SchemaSpecError, build_model, sample_instance
+from agent_output_guardrails.schema_builder import SchemaSpecError, build_model, sample_instance
 
 
 def test_simple_map():

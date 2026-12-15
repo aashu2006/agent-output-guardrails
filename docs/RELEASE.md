@@ -2,7 +2,7 @@
 
 ## Tested setup
 
-The [quickstart](../README.md#try-it-in-your-app) uses [01d7b95](https://github.com/aashu2006/agent-output-guardrails/commit/01d7b951375022b0b8ffe946f59dd346447e7313). Its package metadata says 0.2.0. The [changelog](../CHANGELOG.md) still marks it unreleased.
+The [quickstart](../README.md#try-it-in-your-app) installs the local checkout. The [PyPI page](PYPI.md) shows the install command for publication.
 
 Tested on macOS with Python 3.14.7. See [pyproject.toml](../pyproject.toml) for supported dependency ranges.
 
@@ -29,5 +29,14 @@ All three model cards list Apache 2.0. The project code uses [Apache 2.0](../LIC
 
 1. Review the changes on `dev`. Match the version in `pyproject.toml` and `CHANGELOG.md`.
 2. Run the [core and offline checks](../README.md#run-the-checks). Install `.[ml]` for model tests. Record skips, failures and latency in [Results](RESULTS.md).
-3. Build from a clean checkout with `python -m pip install build` and `python -m build`. Install the new wheel in a fresh environment. Run `python -m pip check` and the README example outside the checkout.
-4. After review, merge into `main`. Tag the verified release commit and update the README install link to that snapshot. Verify the download before announcing it.
+3. Check that the wheel ships only the `agent_output_guardrails` import package. The distribution name stays `agent-output-guardrails`.
+4. Build from a clean checkout with an empty `dist/` directory.
+
+```bash
+python -m pip install build twine
+python -m build
+python -m twine check --strict dist/*
+```
+
+5. Install the wheel in a fresh environment. Run `python -m pip check` and the PyPI example outside the checkout.
+6. After review, merge into `main`. Repeat the build and checks on the release commit. Tag it and publish the verified files only after approval. Verify a clean install from PyPI before updating the README install command.

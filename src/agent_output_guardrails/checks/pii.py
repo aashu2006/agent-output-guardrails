@@ -1,7 +1,7 @@
 import re
 import json
-from guardrails.base import Guardrail
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.results import GuardrailResult
 
 # Zero-width / invisible chars. Matching runs on a copy with these removed; redaction is
 # applied to the ORIGINAL text, so ZWJ emoji outside a PII span are left intact.

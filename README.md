@@ -6,14 +6,14 @@ I check AI replies before users see them. I redact personal data, validate JSON 
 
 ## Try it in your app
 
-Use Python 3.10+ in a virtual environment. This installs a tested snapshot straight from GitHub. No clone, API key or ML models needed.
+From this checkout, use Python 3.10+ in a virtual environment. No API key or model download needed.
 
 ```bash
-python -m pip install https://github.com/aashu2006/agent-output-guardrails/archive/01d7b951375022b0b8ffe946f59dd346447e7313.zip
+python -m pip install .
 ```
 
 ```python
-from guardrails import GuardrailEngine
+from agent_output_guardrails import GuardrailEngine
 
 with GuardrailEngine() as engine:
     for reply in ["Your refund is on its way.", "Email alex@example.com", ""]:
@@ -30,14 +30,7 @@ block Answer unavailable.
 
 Replace the sample replies with your model output. Reuse one engine and send `safe_reply` to the user. If validation fails, keep the fallback.
 
-## From the repo
-
-Run these from the repo root to try [structured replies](examples/quickstart.py).
-
-```bash
-python -m pip install .
-python examples/quickstart.py
-```
+Try [structured replies](examples/quickstart.py) with `python examples/quickstart.py`.
 
 ## Pick your checks
 
@@ -53,7 +46,7 @@ From the repo root, run
 
 ```bash
 python -m pip install ".[api]"
-python -m uvicorn guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log
+python -m uvicorn agent_output_guardrails.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Keep it on localhost. The API has no authentication. [Try it](http://127.0.0.1:8000/docs) · [Examples and settings](docs/API.md)

@@ -8,8 +8,8 @@ pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
 from fastapi.testclient import TestClient
 
-from guardrails.api import create_app
-from guardrails.config import PolicyConfig
+from agent_output_guardrails.api import create_app
+from agent_output_guardrails.config import PolicyConfig
 
 
 @pytest.fixture(autouse=True)
@@ -152,8 +152,8 @@ def test_api_benchmark_uses_json_endpoint(monkeypatch, capsys):
 
 
 def test_model_warmup_is_opt_in_and_skips_disabled_models(monkeypatch, caplog):
-    from guardrails.checks.toxicity import ToxicityScanner
-    from guardrails.checks.groundedness import GroundednessChecker
+    from agent_output_guardrails.checks.toxicity import ToxicityScanner
+    from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
     calls = []
 
@@ -168,7 +168,7 @@ def test_model_warmup_is_opt_in_and_skips_disabled_models(monkeypatch, caplog):
     monkeypatch.setattr(ToxicityScanner, "_get_classifier", lambda self: classify)
     monkeypatch.setattr(GroundednessChecker, "_get_embedder", lambda self: lambda a, b: [[1.0]])
     monkeypatch.setattr(GroundednessChecker, "_get_nli", lambda self: entail)
-    caplog.set_level("INFO", logger="guardrails.decisions")
+    caplog.set_level("INFO", logger="agent_output_guardrails.decisions")
     policy = PolicyConfig(enabled=["toxicity", "groundedness"], log_decisions=True)
     with TestClient(create_app(policy)):
         assert not calls
@@ -177,12 +177,12 @@ def test_model_warmup_is_opt_in_and_skips_disabled_models(monkeypatch, caplog):
         assert not calls
     with TestClient(create_app(policy)):
         assert sorted(calls) == ["nli", "toxicity"]
-    assert not any(r.name == "guardrails.decisions" for r in caplog.records)
+    assert not any(r.name == "agent_output_guardrails.decisions" for r in caplog.records)
 
 
 @pytest.mark.parametrize("similarity, message", [(0.0, "did not reach NLI"), (None, "failed for groundedness")])
 def test_failed_warmup_stops_startup(monkeypatch, similarity, message):
-    from guardrails.checks.groundedness import GroundednessChecker
+    from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
     monkeypatch.setenv("GUARDRAILS_WARMUP", "1")
     monkeypatch.setattr(GroundednessChecker, "_get_embedder", lambda self: lambda a, b: [[similarity]])

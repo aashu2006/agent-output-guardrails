@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from guardrails.checks.groundedness import GroundednessChecker, _split_sentences
+from agent_output_guardrails.checks.groundedness import GroundednessChecker, _split_sentences
 
 DATA_PATH = Path(__file__).resolve().parent / "data" / "groundedness_eval.json"
 

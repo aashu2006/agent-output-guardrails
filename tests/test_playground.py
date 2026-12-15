@@ -185,7 +185,7 @@ def test_unavailable_source_check_is_visible_but_not_offered(monkeypatch):
     pytest.importorskip("torch")
     st = pytest.importorskip("streamlit")
     app_test = pytest.importorskip("streamlit.testing.v1")
-    from guardrails.checks.groundedness import GroundednessChecker
+    from agent_output_guardrails.checks.groundedness import GroundednessChecker
 
     def unavailable(self):
         raise RuntimeError("offline test")
@@ -242,7 +242,7 @@ def test_live_prompt_controls_with_fake_client(monkeypatch):
     pytest.importorskip("torch")
     st = pytest.importorskip("streamlit")
     app_test = pytest.importorskip("streamlit.testing.v1")
-    from guardrails.providers import GeminiProvider
+    from agent_output_guardrails.providers import GeminiProvider
 
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic-test-key")
     monkeypatch.setattr(GeminiProvider, "make_client", staticmethod(lambda *args, **kwargs: object()))

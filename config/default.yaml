@@ -28,5 +28,5 @@ groundedness_on_missing_source: block
 # Re-ask budget: at most max_retries + 1 provider calls per run().
 max_retries: 2
 
-# One JSON line per decision on the "guardrails.decisions" logger (INFO). Off by default.
+# One JSON line per decision on the "agent_output_guardrails.decisions" logger (INFO). Off by default.
 log_decisions: false

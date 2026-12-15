@@ -3,10 +3,10 @@ import logging
 
 import pytest
 
-from guardrails.engine import GuardrailEngine
-from guardrails.config import PolicyConfig
-from guardrails.policy import Action
-from guardrails.providers import DEFAULT_GEMINI_MODELS, GeminiProvider, LLMProvider, ProviderError
+from agent_output_guardrails.engine import GuardrailEngine
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.policy import Action
+from agent_output_guardrails.providers import DEFAULT_GEMINI_MODELS, GeminiProvider, LLMProvider, ProviderError
 
 
 class FakeAPIError(Exception):
@@ -131,7 +131,7 @@ def test_config_defaults_and_kwargs_override():
 def test_logs_and_errors_never_contain_prompt(caplog):
     secret_prompt = "my SSN is 123-45-6789 and my card is 4111111111111111"
     p, _ = _provider({"m1": [FakeAPIError(429)], "m2": [FakeAPIError(500), FakeAPIError(500)]})
-    with caplog.at_level(logging.DEBUG, logger="guardrails.providers"):
+    with caplog.at_level(logging.DEBUG, logger="agent_output_guardrails.providers"):
         with pytest.raises(ProviderError) as exc_info:
             p.complete(secret_prompt)
     assert "123-45-6789" not in caplog.text

@@ -7,22 +7,22 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from guardrails.aggregator import AggregatedResults
-from guardrails.base import Guardrail
-from guardrails.checks.groundedness import GroundednessChecker
-from guardrails.checks.pii import PIIScanner, _redact_text
-from guardrails.checks.schema import SchemaValidator, extract_fenced_json
-from guardrails.checks.toxicity import ToxicityScanner
-from guardrails.config import PolicyConfig
-from guardrails.policy import Action, Decision, PolicyEngine
-from guardrails.providers import LLMProvider
-from guardrails.reask import ReaskEngine
-from guardrails.results import GuardrailResult
+from agent_output_guardrails.aggregator import AggregatedResults
+from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.checks.pii import PIIScanner, _redact_text
+from agent_output_guardrails.checks.schema import SchemaValidator, extract_fenced_json
+from agent_output_guardrails.checks.toxicity import ToxicityScanner
+from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.policy import Action, Decision, PolicyEngine
+from agent_output_guardrails.providers import LLMProvider
+from agent_output_guardrails.reask import ReaskEngine
+from agent_output_guardrails.results import GuardrailResult
 
 # One JSON line per decision when PolicyConfig.log_decisions is True. Built only from the
 # decision's whitelisted metadata (check names, pass/error flags, counts) and timings:
 # never the candidate, prompt, source, reason strings or PII values.
-decision_log = logging.getLogger("guardrails.decisions")
+decision_log = logging.getLogger("agent_output_guardrails.decisions")
 
 _FAIL_CODES = {"schema": "schema_invalid", "toxicity": "toxic", "groundedness": "ungrounded"}
 
