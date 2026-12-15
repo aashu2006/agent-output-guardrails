@@ -60,3 +60,13 @@ def test_groundedness_example_falls_back_when_blocked(capsys):
     assert namespace["decision"].action == Action.BLOCK
     assert namespace["decision"].metadata["checks"]["groundedness"]["status"] == "failed"
     assert capsys.readouterr().out.strip() == "Answer unavailable."
+
+
+def test_readme_quickstart_matches_displayed_output(capsys):
+    from pathlib import Path
+
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    code = readme.split("```python\n", 1)[1].split("```", 1)[0]
+    expected = readme.split("```text\n", 1)[1].split("```", 1)[0]
+    exec(code, {})
+    assert capsys.readouterr().out == expected
