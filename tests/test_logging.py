@@ -168,3 +168,11 @@ def test_empty_and_unverified_never_log_all_passed(caplog_info):
     empty, unverified = _lines(caplog_info)
     assert empty["reason_codes"] == ["empty_response"]
     assert unverified["reason_codes"] == ["groundedness_unverified"]
+
+
+def test_request_schema_sets_log_mode_for_one_call(caplog_info):
+    with _engine(schema=None) as engine:
+        engine.validate(_profile(EMAIL), schema=Profile, source=SOURCE)
+        engine.validate(EMAIL)
+    assert [line["mode"] for line in _lines(caplog_info)] == ["json", "text"]
+    _assert_no_raw(caplog_info)

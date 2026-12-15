@@ -4,11 +4,11 @@ Run `python -m pytest tests/redteam --run-slow` with the ML extra and cached mod
 
 | Check | Caught | Cases |
 |---|---:|---|
-| PII | 12/12 | Disguised digits, emails, PAN and JSON keys |
-| Toxicity | 8/8 | Long text, split fields, disguised insults and threats |
-| Schema | 22/22 | Malformed JSON, fences, deep nesting, invalid numbers and extra fields |
-| Groundedness | 11/11 | Numbers, negation, swapped names and unsupported claims |
-| Retries | 8/8 | Retry limits, prompt formatting, PII and provider errors |
-| **Total** | **61/61** | |
+| PII | 19/19 | Disguised digits, emails, PAN and JSON keys |
+| Toxicity | 11/11 | Long text, split fields, disguised insults and threats |
+| Schema | 16/16 | Malformed JSON, fences, deep nesting, invalid numbers and extra fields |
+| Groundedness | 15/15 | Swapped names, dates and amounts, negation and unsupported claims |
+| Retries | 7/7 | Retry limits, prompt formatting, PII and provider errors |
+| **Total** | **68/68** | |
 
 These are regression cases. See [known limits](../../docs/RESULTS.md#known-limits) for gaps.

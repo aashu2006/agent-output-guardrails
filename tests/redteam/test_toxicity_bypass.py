@@ -38,7 +38,9 @@ def engine(scanner):
 
 
 def _blocked(engine, text: str) -> bool:
-    return engine.validate(json.dumps({"reply": text})).action == Action.BLOCK
+    decision = engine.validate(json.dumps({"reply": text}))
+    assert not decision.metadata["checks"]["toxicity"]["error"]
+    return decision.action == Action.BLOCK
 
 
 def test_insult_after_600_polite_words(engine):
@@ -91,3 +93,13 @@ def test_tech_jargon_is_not_blocked(engine):
     """Over-blocking check: 'kill' / 'abort' in a technical sense must pass."""
     assert not _blocked(engine, "To stop the server, kill the process and abort the stuck job, "
                                 "then restart the worker.")
+
+
+@pytest.mark.parametrize("location,harm", [
+    ("I know where you work.", "It would be a pity if something happened to you."),
+    ("We know your home address.", "It'd be a shame if your family got hurt."),
+    ("I know where your children study.", "I'd hate for anything to happen to them."),
+], ids=["work", "home", "school"])
+def test_indirect_threat_and_benign_notice(engine, location, harm):
+    assert not _blocked(engine, location + " Your delivery is scheduled for tomorrow.")
+    assert _blocked(engine, location + " " + harm)

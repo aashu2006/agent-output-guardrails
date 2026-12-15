@@ -12,6 +12,19 @@ class UserProfile(BaseModel):
     bio: str
 
 
+def test_schema_override_only_applies_to_one_validation():
+    class Message(BaseModel):
+        text: str
+
+    candidate = '{"text":"demo@example.com"}'
+    with GuardrailEngine(UserProfile) as engine:
+        result = engine.validate(candidate, schema=Message)
+        assert result.action == Action.MODIFY
+        assert json.loads(result.output) == {"text": "[REDACTED_EMAIL]"}
+        assert engine.validate(candidate).action == Action.BLOCK
+        assert engine.validate('{"username":"demo","bio":"hi"}').action == Action.ALLOW
+
+
 def test_engine_toxicity_blocks_unsafe_output():
     mock_classifier = lambda text: 0.95  # always toxic
     toxic_scanner = ToxicityScanner(threshold=0.8, classifier=mock_classifier)
@@ -121,3 +134,18 @@ def test_concurrent_requests_stay_isolated_and_close_cleanly():
     with pytest.raises(RuntimeError, match="closed"):
         engine.run("ok")
     assert provider.call_count == 0
+
+
+def test_single_model_check_uses_worker_pool():
+    from threading import current_thread
+
+    threads = []
+
+    def classify(texts):
+        threads.append(current_thread())
+        return [0.01] * len(texts)
+
+    with GuardrailEngine(config=PolicyConfig(enabled=["toxicity"]),
+                         toxicity_scanner=ToxicityScanner(classifier=classify)) as engine:
+        assert engine.validate("Hello world.").action == Action.ALLOW
+    assert len(threads) == 1 and threads[0] is not current_thread()

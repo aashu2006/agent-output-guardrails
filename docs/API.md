@@ -24,9 +24,11 @@ The API returns `modify` and a JSON string in `output` with the email replaced b
 On other errors, show a fallback. Never fall back to the original model response.
 
 - `candidate` accepts up to 8,000 characters. `source` accepts up to 6,000.
-- `schema` accepts a [field map or supported JSON Schema](LLD.md#json-and-schemas).
+- `schema` accepts a [field map or supported JSON Schema](LLD.md#json-and-schemas). It applies only to this request.
 - `checks` reports coverage. `reason_codes` explains the action. `timings_ms` measures engine time.
 - The API validates one answer. It never calls a model provider for retries.
+
+Text and JSON share one engine per server process. Model checks share two workers. Add `--api` to the [latency commands](../README.md) to include schema building and FastAPI handling in process. Network time is excluded.
 
 ## Enable source checks
 
@@ -42,6 +44,16 @@ Try this request with the models available locally.
 {"candidate":"90 days.","source":"Refunds take 7 days."}
 ```
 
-Expect `block`. With groundedness disabled, supplying a source returns 422. Check [GET /health](http://127.0.0.1:8000/health) for configured checks. Models load on first use, so health alone doesn't confirm they're ready.
+Expect `block`. With groundedness disabled, supplying a source returns 422. Check [GET /health](http://127.0.0.1:8000/health) for configured checks. Models load on first use by default.
+
+## Warm up models
+
+Set `GUARDRAILS_WARMUP=1` on the server command to run a synthetic check before accepting requests. Startup takes longer, and the server stops if a configured model fails to load or run. With cached models, add `HF_HUB_OFFLINE=1` to stay offline.
+
+To measure startup and first request time with all checks enabled, run
+
+```bash
+GUARDRAILS_WARMUP=1 HF_HUB_OFFLINE=1 python -m benchmarks.latency_bench --api --require-all --requests 100 --target-p95 50
+```
 
 The API has no authentication or rate limiting. Keep it on localhost. The interactive docs load browser assets from a CDN.
