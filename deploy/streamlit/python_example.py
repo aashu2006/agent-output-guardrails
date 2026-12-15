@@ -6,11 +6,15 @@ from agent_output_guardrails import PolicyConfig, build_model
 from agent_output_guardrails.schema_builder import sample_instance
 
 
+CORE_INSTALL = "python -m pip install agent-output-guardrails"
+ML_INSTALL = 'python -m pip install "agent-output-guardrails[ml]"'
+
+
 def python_example(config: PolicyConfig, schema_text: str | None, has_source: bool) -> tuple[str, str]:
     """Return the install command and Python code for the last validation."""
     checks = [name for name in config.enabled if name != "schema" or schema_text is not None]
     needs_ml = "groundedness" in checks or "toxicity" in checks
-    install = 'python -m pip install ".[ml]"' if needs_ml else "python -m pip install ."
+    install = ML_INSTALL if needs_ml else CORE_INSTALL
     imports = "from agent_output_guardrails import GuardrailEngine, PolicyConfig"
     args = "config=config"
     setup = []

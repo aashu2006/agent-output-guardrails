@@ -26,6 +26,9 @@ def test_playground_validation_first(monkeypatch):
     assert re.search(r"\.st-key-theme_bar\s*\{[^}]*z-index:\s*[1-9]\d*\s*;", markup)
     assert 'href="https://github.com/aashu2006/agent-output-guardrails"' in markup
 
+    assert 'href="https://pypi.org/project/agent-output-guardrails/"' in markup
+    assert [item.value for item in ui.tabs[0].code] == ["python -m pip install agent-output-guardrails"]
+
     def result_text():
         return " ".join(item.value for item in ui.tabs[0].markdown)
 
@@ -45,6 +48,7 @@ def test_playground_validation_first(monkeypatch):
     assert len(ui.tabs[0].expander[0].button) == 6
     redacted = check()
     assert "What gets checked" not in result_text()
+    assert all(item.value != "python -m pip install agent-output-guardrails" for item in ui.tabs[0].code)
     assert ui.session_state["val_examples"] is False
     assert "[REDACTED_EMAIL]" in redacted.output
     assert redacted.metadata["checks"]["groundedness"]["status"] == "skipped"
@@ -87,7 +91,7 @@ def test_playground_validation_first(monkeypatch):
 
     assert "Remove it and check again" in result_text()
     install, snippet = ui.session_state["val_result"]["python_example"]
-    assert ".[ml]" in install and "We know your address" not in snippet
+    assert install == 'python -m pip install "agent-output-guardrails[ml]"' and "We know your address" not in snippet
     example = next(item for item in ui.expander if item.label == "Use in your app")
     assert example in ui.tabs[0].expander
     assert all(example not in col.expander for col in ui.tabs[0].columns)
@@ -100,7 +104,9 @@ def test_playground_validation_first(monkeypatch):
         panel = next(item for item in ui.expander if item.label == "Use in your app")
         _, api, curl = panel.tabs
         setup, endpoint, body = (item.value for item in api.code)
-        assert setup == curl.code[0].value and ".[api]" in setup
+        assert setup == curl.code[0].value
+        assert setup.splitlines()[0] == 'python -m pip install "agent-output-guardrails[api]"'
+        assert "repo root" not in " ".join(item.value for item in panel.markdown)
         assert endpoint == "POST http://127.0.0.1:8000/v1/validate"
         args = shlex.split(curl.code[1].value.replace("\\\n", ""))
         assert args == ["curl", "-sS", endpoint.split()[1], "-H",
