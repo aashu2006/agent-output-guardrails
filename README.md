@@ -2,7 +2,7 @@
 
 I check AI replies before users see them. I redact personal data, validate JSON and flag toxic or unsupported answers.
 
-[Playground](https://agent-output-guardrails.streamlit.app) · [PyPI](https://pypi.org/project/agent-output-guardrails/) · [Docs](docs/README.md)
+[Playground](https://agent-output-guardrails.streamlit.app/?embed=true) · [PyPI](https://pypi.org/project/agent-output-guardrails/) · [Docs](docs/README.md)
 
 **Try it in your app**
 
