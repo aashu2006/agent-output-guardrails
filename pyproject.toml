@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 dependencies = ["pydantic>=2.0"]
 
 [project.urls]
-Homepage = "https://agent-output-guardrails.streamlit.app"
+Homepage = "https://agent-output-guardrails.streamlit.app/?embed=true"
 Documentation = "https://github.com/aashu2006/agent-output-guardrails#readme"
 Repository = "https://github.com/aashu2006/agent-output-guardrails"
 Issues = "https://github.com/aashu2006/agent-output-guardrails/issues"

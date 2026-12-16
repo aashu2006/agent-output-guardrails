@@ -9,7 +9,7 @@ Retry demo:        engine.run() with a scripted FakeProvider (no network).
 Inputs live in st.form (typing never reruns), each tab is an st.fragment (a click reruns only
 that tab), and results are kept in st.session_state.
 
-Look: light (warm paper, default) or dark (Split-it-Wise), switched by our own toggle and kept in
+Look: follows the system until a light or dark override is selected and kept in
 st.session_state. Every colour is a CSS variable (PALETTES); the rest of the CSS is shared. Type
 follows akshatpatil.me: Verdana everywhere (a lowercase title), IBM Plex Mono only for
 code, JSON inputs and numbers.
@@ -32,6 +32,7 @@ import shlex  # noqa: E402
 import time  # noqa: E402
 from collections.abc import Callable  # noqa: E402
 from functools import lru_cache  # noqa: E402
+from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
 
 import streamlit as st  # noqa: E402
@@ -131,7 +132,7 @@ PALETTES = {
         "hover": "#1f1f1f", "pressed": "#2a2a2a", "track": "#141414", "bar-model": "#3d3d3d",
         "radio-dot": "#0b0b0b", "tip": "rgba(237, 237, 237, .6)", "tabline": "rgba(42, 42, 42, .45)",
         "green": "#7fd19a", "amber": "#e5bf7a", "red": "#f2867a",
-        "ink": "#a3a3a3", "grid": "#222222",
+        "ink": "#a3a3a3", "grid": "#222222", "pypi-filter": "none",
     },
     # Light: warm paper, like akshatpatil.me in light mode. Darker decision colours for contrast.
     "light": {
@@ -141,12 +142,25 @@ PALETTES = {
         "radio-dot": "#FFFDF9", "tip": "rgba(31, 29, 26, .55)", "tabline": "#E3DED4",
         "green": "#2E7A4B", "amber": "#94620F", "red": "#B3432F",
         "ink": "#3A3631", "grid": "#DDD6C9",
+        "pypi-filter": "drop-shadow(0 0 0.65px #234968)",
     },
 }
 
 
-def palette_css(mode: str) -> str:
-    return "<style>:root {" + " ".join(f"--{k}: {v};" for k, v in PALETTES[mode].items()) + "}</style>"
+def palette_css(override: str | None) -> str:
+    # Keep the palette and the visible switch in the same media query.
+    rules = []
+    for mode, palette in PALETTES.items():
+        variables = " ".join(f"--{k}: {v};" for k, v in palette.items())
+        css = f"""
+        :root {{ color-scheme: {mode}; {variables} }}
+        .st-key-theme_{mode} button p {{ color: var(--fg) !important; font-weight: bold; }}
+        @media (max-width: 740px) {{ .st-key-theme_bar .st-key-theme_{mode} {{ display: none; }} }}
+        """
+        if override == mode:
+            return f"<style>{css}</style>"
+        rules.append(f"@media (prefers-color-scheme: {mode}) {{ {css} }}")
+    return "<style>" + "".join(rules) + "</style>"
 
 
 DECISION_WORDS = {
@@ -311,6 +325,8 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
 .st-key-theme_bar { position: absolute; z-index: 1; top: 0; right: 0; width: auto !important;
   align-items: center; gap: 0 !important; }
 .st-key-theme_bar > div { width: auto !important; flex: 0 0 auto !important; }
+.st-key-theme_bar a svg { display: none; }
+.st-key-theme_bar :is(button, a):focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
 .st-key-theme_bar a[href] { color: var(--fg) !important; text-decoration: none;
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
 .st-key-theme_bar a[href]:last-child { margin-right: 8px; padding-right: 16px;
@@ -356,8 +372,37 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
   .gd .tall { display: block; max-width: 420px; margin: 0 auto; }
 }
 @media (max-width: 740px) {
-  .st-key-theme_bar { position: static; margin-bottom: 6px; }
-  [data-testid="stLayoutWrapper"]:has(> .st-key-theme_bar) { align-self: flex-end; }
+  .st-key-masthead { --tap-width: clamp(34px, 10vw, 44px); }
+  .st-key-masthead [data-testid="stMarkdownContainer"]:has(h1.g-title) { margin-bottom: 0; }
+  .stApp h1.g-title > span:not([data-heading-text]) { display: none; }
+  .stApp h1.g-title {
+    display: flex; align-items: center; min-height: 44px; box-sizing: border-box;
+    padding: 0 calc(3 * var(--tap-width) + 6px) 0 0 !important;
+    font-size: clamp(16px, 5vw, 26px);
+  }
+  .st-key-theme_bar a[href], .st-key-theme_bar button {
+    box-sizing: border-box; width: var(--tap-width); height: 44px; justify-content: center;
+    padding: 0 !important; margin: 0 !important; vertical-align: middle;
+  }
+  .st-key-theme_bar a svg { display: block; width: 21px; height: 21px; }
+  .st-key-theme_bar a[aria-label="PyPI"] svg {
+    width: 24px; height: 24px; filter: var(--pypi-filter);
+  }
+  .st-key-theme_bar a span, .st-key-theme_bar button p {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .st-key-theme_bar button { position: relative; }
+  .st-key-theme_bar button::before {
+    position: absolute; inset: 0; margin: auto;
+    content: ""; display: block; width: 21px; height: 21px; background: var(--fg);
+    mask: var(--theme-icon) center / contain no-repeat;
+  }
+  .st-key-theme_dark {
+    --theme-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z'/%3E%3C/svg%3E");
+  }
+  .st-key-theme_light {
+    --theme-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'/%3E%3C/svg%3E");
+  }
 }
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding: 0.5rem 1rem 3rem; }
@@ -370,7 +415,6 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
   [data-testid="stTabs"] [role="tablist"] > [role="tab"] { flex: 1 0 40%; justify-content: center; }
   .st-key-val_integration [data-testid="stTabs"] [role="tablist"] > [role="tab"] { flex: 1 0 auto; }
   .g-legend > div { grid-template-columns: 1fr; gap: 4px; }
-  .stApp h1.g-title { font-size: clamp(19px, 6vw, 24px); }
   .stApp .g-lede { font-size: 14px; margin-bottom: 8px; }
   .g-bar .l { flex-basis: 5.2rem; }
 }
@@ -1376,20 +1420,24 @@ def reask_section() -> None:
 # Page
 # ---------------------------------------------------------------------------
 st.set_page_config(page_title="Agent output guardrails", layout="wide")
-st.session_state.setdefault("theme", "light")
 
 
 def _set_theme(mode: str) -> None:
     st.session_state["theme"] = mode
 
 
-html_block(palette_css(st.session_state["theme"]) + CSS)
-html_block(f'<style>.st-key-theme_{st.session_state["theme"]} button p '
-           '{ color: var(--fg) !important; font-weight: bold; }</style>')
+@lru_cache(maxsize=2)
+def _project_link(name: str, url: str) -> str:
+    # GitHub from Simple Icons v13, PyPI from pypi.org/static/images/logo-small.0e0855d0.svg.
+    icon = (Path(__file__).parent / "icons" / f"{name.lower()}.svg").read_text(encoding="utf-8").strip()
+    return (f'<a href="{url}" target="_blank" rel="noreferrer" aria-label="{name}">'
+            f'{icon}<span>{name}</span></a>')
+
+
+html_block(palette_css(st.session_state.get("theme")) + CSS)
 with st.container(key="masthead", gap=None):
     with st.container(key="theme_bar", horizontal=True, gap=None, width="content"):
-        html_block(f'<a href="{REPO_URL}" target="_blank" rel="noreferrer">GitHub</a>'
-                   f'<a href="{PYPI_URL}" target="_blank" rel="noreferrer">PyPI</a>')
+        html_block(_project_link("GitHub", REPO_URL) + _project_link("PyPI", PYPI_URL))
         for mode in ("light", "dark"):
             st.button(mode.title(), key=f"theme_{mode}", type="tertiary", on_click=_set_theme, args=(mode,))
     html_block('<h1 class="g-title">agent output guardrails</h1>')

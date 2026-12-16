@@ -4,7 +4,7 @@
 
 Reuse one engine across requests. Show `decision.output` for `allow` and `modify`. If it’s `None`, show a fallback. See the [structured reply example](../examples/quickstart.py) and [default checks](../config/default.yaml).
 
-In the [playground](https://agent-output-guardrails.streamlit.app), open **Use in your app** after a check to copy a Python, API or cURL example.
+In the [playground](https://agent-output-guardrails.streamlit.app/?embed=true), open **Use in your app** after a check to copy a Python, API or cURL example.
 
 ## Personal data
 
