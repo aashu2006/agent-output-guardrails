@@ -185,6 +185,22 @@ def test_playground_validation_first(monkeypatch):
     assert not any(item.label == "Use in your app" for item in ui.expander)
 
 
+@pytest.mark.parametrize("embedded", [False, True])
+def test_mobile_toolbar_clearance(monkeypatch, embedded):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    app_test = pytest.importorskip("streamlit.testing.v1")
+    from streamlit import context
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(type(context), "is_embedded", property(lambda _: embedded), raising=False)
+    app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
+    ui = app_test.AppTest.from_file(str(app), default_timeout=60).run()
+    assert not ui.exception
+    markup = "\n".join(item.value for item in ui.markdown)
+    assert ("height: calc(100% - var(--cloud-top) - var(--cloud-bottom))" in markup) == (not embedded)
+
+
 def test_retry_highlight_tracks_the_selected_demo(monkeypatch):
     pytest.importorskip("torch")
     pytest.importorskip("transformers")
