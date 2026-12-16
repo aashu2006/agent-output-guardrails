@@ -7,7 +7,8 @@
 # Options: schema, pii, toxicity, groundedness
 enabled: [schema, pii]
 
-# Optional: add bank_account or person_name (requires the local NER model).
+# Optional: add bank_account, person_name (local NER model), or any secret category.
+# Secrets: api_key, password, access_token, otp, pin, cvv, private_key, connection_string.
 pii_categories: [email, phone, aadhaar, pan, card, ip, upi, gstin, ifsc, passport, driving_licence]
 
 # Block at this toxicity score. The implied threat rule also blocks independently.

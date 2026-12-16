@@ -28,6 +28,7 @@ Email [REDACTED_EMAIL]
 **Pick your checks**
 
 - Redact [11 identifier types](docs/LLD.md) by default, including email and phone numbers.
+- Mask [eight types of secrets](docs/README.md#secrets) locally with the development SDK.
 - Try [optional names and labelled bank accounts](docs/README.md#personal-data) in the development checkout.
 - Validate [JSON replies](examples/quickstart.py) with Pydantic.
 - [Enable ML](docs/README.md#enable-ml) to flag toxicity or check claims against a source.

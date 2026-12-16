@@ -2,6 +2,21 @@
 
 On 15 December 2026, all [68 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
 
+## Secret detection
+
+Run `python -m benchmarks.secret_cases` from the checkout. With all eight secret categories enabled, the scanner masked the expected spans in 39/39 [synthetic examples](../benchmarks/secret_cases.py) and left 27/27 controls unchanged. These are regression fixtures used during development. Production precision and recall are unknown.
+
+16 December 2026, Apple M5, 10 cores, 24 GB, macOS, Python 3.14.7. Each engine run used one caller and 100 warm requests.
+
+| Checks | Input | p95 |
+|---|---|---:|
+| Default PII | [Order, OTP and API key](README.md#secrets) | 0.14 ms |
+| Default PII plus eight secret checks | Same reply | 0.20 ms |
+| Schema and default PII | Standard benchmark | 0.39 ms |
+| Schema, default PII, toxicity and groundedness | Standard benchmark | 53.30 ms |
+
+The [standard runs](README.md#run-the-checks) excluded secret detection. Both four-check runs exceeded the 50 ms target. The earlier run overlapped with other local tests and measured 73.64 ms p95.
+
 ## Name detection
 
 On 16 December 2026, [30 synthetic replies](../benchmarks/name_bench.py) tested spaCy 3.8.21 with `en_core_web_sm` 3.8.0. Run `python -m benchmarks.name_bench` after [setup](README.md#personal-data). These are small regression probes, including the two motivating examples. They cannot estimate production accuracy.

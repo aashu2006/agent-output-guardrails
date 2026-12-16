@@ -16,7 +16,7 @@ def python_example(config: PolicyConfig, schema_text: str | None, has_source: bo
     needs_ml = "groundedness" in checks or "toxicity" in checks
     install = ML_INSTALL if needs_ml else CORE_INSTALL
     names = "person_name" in config.pii_categories
-    if names or "bank_account" in config.pii_categories:
+    if set(config.pii_categories).difference(PolicyConfig().pii_categories):
         extras = [key for key, enabled in (("ml", needs_ml), ("ner", names)) if enabled]
         suffix = f"[{','.join(extras)}]" if extras else ""
         install = f'python -m pip install ".{suffix}"'

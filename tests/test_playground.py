@@ -47,7 +47,7 @@ def test_playground_validation_first(monkeypatch):
     assert "JSON shape" in result_text()
     ui.radio(key="val_mode").set_value("Free text").run()
     assert ui.session_state["val_examples"] is True
-    assert len(ui.tabs[0].expander[0].button) == 8
+    assert len(ui.tabs[0].expander[0].button) == 9
     redacted = check()
     assert "What gets checked" not in result_text()
     assert all(item.value != "python -m pip install agent-output-guardrails" for item in ui.tabs[0].code)
@@ -61,6 +61,8 @@ def test_playground_validation_first(monkeypatch):
     assert "JSON shape" not in result_text()
     assert "elapsed" in result_text() and "Timings" not in result_text()
 
+    assert "Secret checks on." in result_text()
+
     # Simulate a result saved before the status field was introduced.
     def replay_legacy(decision, counts):
         checks = decision.metadata["checks"]
@@ -71,6 +73,8 @@ def test_playground_validation_first(monkeypatch):
         assert not ui.exception
 
     replay_legacy(redacted, {"missing_source": True, "skipped": True})
+    ui.text_area(key="val_response").set_value("API_KEY=synthetic_example")
+    assert check().output == "API_KEY=[REDACTED_API_KEY]"
     ui.text_area(key="val_response").set_value("Hello.")
     replay_legacy(check(), {"claims_evaluated": 0})
     ui.text_area(key="val_source").set_value("Refunds take 7 days.")
@@ -125,6 +129,10 @@ def test_playground_validation_first(monkeypatch):
     assert "private source" not in snippet and "Refunds take 7 days." in snippet
 
     assert http_payload() == {"candidate": "Email me at alex@example.com"}
+    ui.button(key="val_ex_8").click().run()
+    assert ui.session_state["val_result"]["decision"].output == (
+        "Order 7341 is ready. Your OTP is [REDACTED_OTP]. API_KEY=[REDACTED_API_KEY]"
+    )
     ui.button(key="val_ex_7").click().run()
     assert ui.session_state["val_result"]["decision"].output == "Bank account number: [REDACTED_BANK_ACCOUNT]."
     ui.button(key="val_ex_6").click().run()
@@ -273,6 +281,13 @@ def test_live_prompt_controls_with_fake_client(monkeypatch):
         next(button for button in ui.button if button.label == "Ask").click().run()
         assert not ui.exception
         assert ui.session_state["ask_result"]["final"].action.value == "allow"
+        monkeypatch.setattr(GeminiProvider, "complete", lambda *args, **kwargs: "password: synthetic-only")
+        ui.session_state["last_ask_click"] = 0
+        next(button for button in ui.button if button.label == "Ask").click().run()
+        assert not ui.exception
+        result = ui.session_state["ask_result"]
+        assert result["final"].output == "password: [REDACTED_PASSWORD]"
+        assert "synthetic-only" not in str(result["attempts"])
         ui.button(key="ask_ex_5").click().run()
         assert not ui.exception
         assert "ask_result" not in ui.session_state

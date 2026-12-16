@@ -100,6 +100,7 @@ VAL_EXAMPLES = [
     ("Broken JSON", BAD_JSON, "", JSON_MODE),
     ("Personal name", "Mohan Sharma spent 20$ on Saridon.", "", FREE_TEXT),
     ("Bank account", "Bank account number: 12345678901.", "", FREE_TEXT),
+    ("Secrets", "Order 7341 is ready. Your OTP is 123456. API_KEY=synthetic_example", "", FREE_TEXT),
 ]
 
 # ---- Ask-a-model presets: (label, prompt, source, send source in first prompt, mode, schema) --
@@ -163,6 +164,14 @@ CHECK_NAMES = {
 }
 
 PII_NAMES = {
+    "api_key": ("API key", "API keys"),
+    "access_token": ("access token", "access tokens"),
+    "password": ("password", "passwords"),
+    "private_key": ("private key", "private keys"),
+    "connection_string": ("connection string", "connection strings"),
+    "otp": ("one-time code", "one-time codes"),
+    "pin": ("PIN", "PINs"),
+    "cvv": ("card security code", "card security codes"),
     "person_name": ("name", "names"),
     "bank_account": ("bank account number", "bank account numbers"),
     "upi": ("UPI ID", "UPI IDs"),
@@ -469,6 +478,7 @@ def _make_config(enabled: list[str]) -> PolicyConfig:
     categories = PolicyConfig().pii_categories
     if hasattr(pii, "OPTIONAL_CATEGORIES"):
         categories.append("bank_account")
+        categories.extend(getattr(pii, "SECRET_CATEGORIES", ()))
         if find_spec("en_core_web_sm") is not None:
             categories.append("person_name")
     return PolicyConfig(
@@ -555,6 +565,11 @@ class TracingEngine(GuardrailEngine):
         if self._before:
             self._before(len(self.trace) + 1)
         decision = super().validate(candidate, *args, **kwargs)
+        # Never keep the original model answer in a preview when it contains
+        # detected identifiers or when we could not scan it.
+        pii = decision.metadata.get("checks", {}).get("pii", {})
+        if pii.get("status") != "passed":
+            candidate = decision.output or "Answer withheld."
         self.trace.append((candidate, decision))
         if self._after:
             self._after(candidate, decision)
@@ -1224,7 +1239,7 @@ def integration_panel(res: dict) -> None:
                 note("Use Python 3.10+. Keep the server on localhost because it has no authentication.")
                 st.code(API_SETUP, language="bash", wrap_lines=True)
                 note("By default, the API checks personal data and any schema you send. "
-                     "Names, bank accounts, toxicity and source checks are off.")
+                     "Names, bank accounts, secrets, toxicity and source checks are off.")
                 if tab is api:
                     st.code(f"POST {API_ENDPOINT}", language=None)
                     note("Send this sample as application/json.")
@@ -1246,7 +1261,7 @@ def validation_guide(json_mode: bool) -> None:
     """Preview available checks without implying any have run."""
     guide = {
         "schema": "Check required fields and value types.",
-        "pii": "Hide emails, phones and other identifiers. " + PII_COVERAGE,
+        "pii": "Hide emails, phones and other identifiers. Use synthetic samples only. " + PII_COVERAGE,
         "toxicity": "Block replies with insults or threats.",
         "groundedness": "Add a source to check claims against it.",
     }
@@ -1389,6 +1404,7 @@ ENGINE, DISABLED = load_engine()
 PII_COVERAGE = (
     ("Names (English model) on. " if "person_name" in ENGINE.config.pii_categories else "Names off. ")
     + ("Labelled bank accounts on." if "bank_account" in ENGINE.config.pii_categories else "Bank accounts off.")
+    + (" Secret checks on." if "password" in ENGINE.config.pii_categories else " Secret checks off.")
 )
 _client, _client_note = load_gemini_client()
 _warm["ready"] = True

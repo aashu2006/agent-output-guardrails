@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- [Optional PII checks](docs/README.md#personal-data) add local English name recognition and labelled bank account numbers. Existing SDK policies and dependencies stay unchanged.
-- Policies selecting either category omit the previous reply from retries. This reduces context for repairs. Prompts and sources still reach the provider.
+- [Optional PII checks](docs/README.md#personal-data) add local English name recognition, labelled bank account numbers and [eight types of secrets](docs/README.md#secrets). Existing SDK policies and dependencies stay unchanged.
+- Decision summaries now exclude numeric JSON payloads that previously looked like category counts. The playground withholds original model replies when the personal data check reports a match or cannot run.
+- Secret checks use generic field validation errors to keep rejected values out of retries. Policies selecting any of these categories omit the previous reply from retries. This reduces context for repairs. Prompts and sources still reach the provider.
 - Redaction now blocks if two JSON keys would collapse into one, preventing silent data loss.
 
 ## 2.0.0

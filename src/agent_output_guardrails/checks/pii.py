@@ -5,6 +5,7 @@ from threading import Lock
 
 from agent_output_guardrails.base import Guardrail
 from agent_output_guardrails.checks.schema import extract_fenced_json
+from agent_output_guardrails.checks.secret_patterns import SECRET_CATEGORIES, secret_field, secret_spans
 from agent_output_guardrails.results import GuardrailResult
 
 # Zero-width / invisible chars. Matching runs on a copy with these removed; redaction is
@@ -76,7 +77,7 @@ _ACCOUNT = re.compile(
     re.I,
 )
 _ACCOUNT_KEY = re.compile(_ACCOUNT_LABEL, re.I)
-OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name"})
+OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name", *SECRET_CATEGORIES})
 _MODEL_LOCK = Lock()
 
 
@@ -98,6 +99,7 @@ def _person_spans(text: str) -> list[tuple[int, int, str]]:
 
 
 REPLACEMENTS = {
+    **{name: f"[REDACTED_{name.upper()}]" for name in SECRET_CATEGORIES},
     "person_name": "[PERSON_NAME]",
     "bank_account": "[REDACTED_BANK_ACCOUNT]",
     "upi": "[REDACTED_UPI]",
@@ -142,6 +144,8 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
     """Returns (sanitized_text, counts). Match on normalized copy -> overlap drop -> redact original."""
     norm, index_map = _normalize(text)
     spans = []  # (start, end, category) in normalized coordinates
+    if categories and not categories.isdisjoint(SECRET_CATEGORIES):
+        spans.extend(secret_spans(norm, categories))
     if categories and "bank_account" in categories:
         spans.extend((*m.span("number"), "bank_account") for m in _ACCOUNT.finditer(norm))
     for category, pattern in PATTERNS.items():
@@ -198,7 +202,14 @@ def _walk_and_redact(obj, counts, categories):
                     counts[cat] = counts.get(cat, 0) + count
             if clean_k in cleaned:
                 raise ValueError("PII redaction would merge JSON keys")
-            if ("bank_account" in categories and isinstance(k, str) and _ACCOUNT_KEY.fullmatch(_normalize(k)[0].strip())
+            category = None
+            if (isinstance(k, str) and isinstance(v, (int, str)) and not isinstance(v, bool)
+                    and not categories.isdisjoint(SECRET_CATEGORIES)):
+                category = secret_field(_normalize(k)[0].strip(), _normalize(str(v))[0].strip(), categories)
+            if category:
+                cleaned[clean_k] = REPLACEMENTS[category]
+                counts[category] = counts.get(category, 0) + 1
+            elif ("bank_account" in categories and isinstance(k, str) and _ACCOUNT_KEY.fullmatch(_normalize(k)[0].strip())
                     and isinstance(v, (str, int)) and _ACCOUNT_DIGITS.fullmatch(_normalize(str(v))[0].strip())):
                 cleaned[clean_k] = REPLACEMENTS["bank_account"]
                 counts["bank_account"] = counts.get("bank_account", 0) + 1
@@ -226,32 +237,27 @@ class PIIScanner(Guardrail):
         undeclared: dict[str, int] = {}
         if parsed is not None:
             cleaned = _walk_and_redact(parsed, counts, self.categories)
-            # Compare names in the same context. Running NER over serialized JSON
-            # can invent matches from punctuation and miss Unicode escapes.
-            raw_categories = self.categories
-            if "person_name" in raw_categories:
-                raw_categories = raw_categories - {"person_name"}
+            # Compare decoded fields when matching depends on field labels or
+            # entity context. Serialized JSON may contain escapes and punctuation.
+            contextual = not self.categories.isdisjoint(OPTIONAL_CATEGORIES)
+            if contextual:
                 body = extract_fenced_json(candidate) if ctx.get("fence_stripped") else None
                 raw = json.loads(body[0] if body else candidate)
                 if raw != parsed:
-                    name_counts = {}
-                    _walk_and_redact(raw, name_counts, {"person_name"})
-                    extra = name_counts.get("person_name", 0) - counts.get("person_name", 0)
-                    if extra > 0:
-                        undeclared["person_name"] = extra
+                    raw_counts = {}
+                    _walk_and_redact(raw, raw_counts, self.categories)
+                    undeclared = {k: n - counts.get(k, 0) for k, n in raw_counts.items()
+                                  if n > counts.get(k, 0)}
             # prose outside a stripped code fence is never shipped, but it is still scanned
             outside = ctx.get("outside_text")
             if outside:
                 _, outside_counts = _redact_text(outside, self.categories)
                 for k, v in outside_counts.items():
                     counts[k] = counts.get(k, 0) + v
-            # Whole raw answer too: PII in fields the schema does not declare is dropped
-            # (never shipped) but reported. Raw minus declared+prose = what sat in undeclared fields.
-            _, raw_counts = _redact_text(candidate, raw_categories)
-            for k, v in raw_counts.items():
-                extra = v - counts.get(k, 0)
-                if extra > 0:
-                    undeclared[k] = extra
+            if not contextual:
+                _, raw_counts = _redact_text(candidate, self.categories)
+                undeclared = {k: n - counts.get(k, 0) for k, n in raw_counts.items()
+                              if n > counts.get(k, 0)}
             transformed = json.dumps(cleaned) if counts or undeclared else None
         else:
             # fallback: raw text pe (schema ke bina standalone use)
