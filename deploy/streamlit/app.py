@@ -17,6 +17,7 @@ code, JSON inputs and numbers.
 
 # Keep CPU/memory use low on a ~1GB host. Must run before torch/transformers are imported.
 import os
+from importlib.util import find_spec
 
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 os.environ["OMP_NUM_THREADS"] = "1"
@@ -97,6 +98,8 @@ VAL_EXAMPLES = [
      "Acme Corp was founded in 1998 by Elon Musk. It was acquired by Google for 10 billion "
      "dollars last year.", ACME_SOURCE, FREE_TEXT),
     ("Broken JSON", BAD_JSON, "", JSON_MODE),
+    ("Personal name", "Mohan Sharma spent 20$ on Saridon.", "", FREE_TEXT),
+    ("Bank account", "Bank account number: 12345678901.", "", FREE_TEXT),
 ]
 
 # ---- Ask-a-model presets: (label, prompt, source, send source in first prompt, mode, schema) --
@@ -160,6 +163,8 @@ CHECK_NAMES = {
 }
 
 PII_NAMES = {
+    "person_name": ("name", "names"),
+    "bank_account": ("bank account number", "bank account numbers"),
     "upi": ("UPI ID", "UPI IDs"),
     "gstin": ("GSTIN", "GSTINs"),
     "ifsc": ("IFSC", "IFSCs"),
@@ -458,8 +463,17 @@ DECISION_LINES = [
 def _make_config(enabled: list[str]) -> PolicyConfig:
     # Source context is optional in this demo, so groundedness is skipped (not failed)
     # when it is empty. The library default is to fail closed.
+    # Cloud still pins 2.0.0 until the next SDK release.
+    from agent_output_guardrails.checks import pii
+
+    categories = PolicyConfig().pii_categories
+    if hasattr(pii, "OPTIONAL_CATEGORIES"):
+        categories.append("bank_account")
+        if find_spec("en_core_web_sm") is not None:
+            categories.append("person_name")
     return PolicyConfig(
         enabled=enabled,
+        pii_categories=categories,
         groundedness_on_missing_source="skip",
         max_retries=MAX_RETRIES,
     )
@@ -721,9 +735,9 @@ def check_rows(d: Decision, free_text: bool) -> list[tuple[str, str, str, str, s
             count = sum(found.values()) + sum(counts.get("undeclared", {}).values())
             if count:
                 outcome = "removed" if d.action == Action.MODIFY else "found"
-                rows.append(("~", AMBER, label, f"{count} {outcome}", ""))
+                rows.append(("~", AMBER, label, f"{count} {outcome}", PII_COVERAGE))
             else:
-                rows.append(("✓", GREEN, label, "none", "Nothing found."))
+                rows.append(("✓", GREEN, label, "no matches", PII_COVERAGE))
         elif name == "toxicity":
             if counts.get("implied_threat"):
                 rows.append(("✗", RED, label, "threat", "Location and implied harm detected together."))
@@ -1196,7 +1210,9 @@ def integration_panel(res: dict) -> None:
     with st.container(key="val_integration"), st.expander("Use in your app"):
         python, api, curl = st.tabs(["Python", "API", "cURL"])
         with python:
-            note("Use Python 3.10+. Models download on first use." if install == ML_INSTALL else
+            note("Run from the updated repository checkout. These categories need the unreleased SDK."
+                 if 'pip install ".' in install else
+                 "Use Python 3.10+. Models download on first use." if install == ML_INSTALL else
                  "Use Python 3.10+.")
             st.code(install, language="bash", wrap_lines=True)
             note("Uses your checks and sample data." if free_text else
@@ -1208,7 +1224,7 @@ def integration_panel(res: dict) -> None:
                 note("Use Python 3.10+. Keep the server on localhost because it has no authentication.")
                 st.code(API_SETUP, language="bash", wrap_lines=True)
                 note("By default, the API checks personal data and any schema you send. "
-                     "Toxicity and source checks are off.")
+                     "Names, bank accounts, toxicity and source checks are off.")
                 if tab is api:
                     st.code(f"POST {API_ENDPOINT}", language=None)
                     note("Send this sample as application/json.")
@@ -1230,7 +1246,7 @@ def validation_guide(json_mode: bool) -> None:
     """Preview available checks without implying any have run."""
     guide = {
         "schema": "Check required fields and value types.",
-        "pii": "Hide email addresses, phone numbers and other identifiers.",
+        "pii": "Hide emails, phones and other identifiers. " + PII_COVERAGE,
         "toxicity": "Block replies with insults or threats.",
         "groundedness": "Add a source to check claims against it.",
     }
@@ -1370,6 +1386,10 @@ if not _warm["ready"]:
         html_block('<div class="g-loading">Loading the check models. This only happens on the '
                    "first visit and takes 10 to 40 seconds.</div>")
 ENGINE, DISABLED = load_engine()
+PII_COVERAGE = (
+    ("Names (English model) on. " if "person_name" in ENGINE.config.pii_categories else "Names off. ")
+    + ("Labelled bank accounts on." if "bank_account" in ENGINE.config.pii_categories else "Bank accounts off.")
+)
 _client, _client_note = load_gemini_client()
 _warm["ready"] = True
 _loading.empty()

@@ -2,6 +2,21 @@
 
 On 15 December 2026, all [68 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
 
+## Name detection
+
+On 16 December 2026, [30 synthetic replies](../benchmarks/name_bench.py) tested spaCy 3.8.21 with `en_core_web_sm` 3.8.0. Run `python -m benchmarks.name_bench` after [setup](README.md#personal-data). These are small regression probes, including the two motivating examples. They cannot estimate production accuracy.
+
+| Input | Exact names / expected | Extra spans |
+|---|---:|---:|
+| Indian names in English sentences | 8/10 | 0 |
+| Hinglish | 3/5 | 2 |
+| Devanagari | 0/5 | 0 |
+| 10 controls without people | 0/0 | 0 |
+
+Apple M5, 10 cores, 24 GB, macOS, Python 3.14.7. One caller, 100 warm requests per configuration. PII alone on the same contact sentence measured 0.08 ms p95 with defaults, 0.09 ms with bank accounts added and 3.09 ms with both opt-ins. The first call with names took 1.50 s. JSON can require multiple model calls per reply.
+
+Separately, the [standard benchmark](README.md#run-the-checks) measured 0.38 ms p95 for schema and default PII and 74.83 ms with toxicity and groundedness added, above the 50 ms target. Both runs excluded the optional categories.
+
 ## Source checks
 
 The 207 examples are split across four datasets. Each new scenario pairs one source with a supported answer, a contradiction and an unsupported claim. The new splits use different sources.

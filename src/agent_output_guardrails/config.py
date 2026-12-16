@@ -12,7 +12,7 @@ class PolicyConfig(BaseModel):
     )
     pii_categories: list[Literal[
         "email", "phone", "aadhaar", "pan", "card", "ip",
-        "upi", "gstin", "ifsc", "passport", "driving_licence",
+        "upi", "gstin", "ifsc", "passport", "driving_licence", "person_name", "bank_account",
     ]] = Field(
         default=["email", "phone", "aadhaar", "pan", "card", "ip",
                  "upi", "gstin", "ifsc", "passport", "driving_licence"], min_length=1

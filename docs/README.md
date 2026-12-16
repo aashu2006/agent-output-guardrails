@@ -6,6 +6,33 @@ Reuse one engine across requests. Show `decision.output` for `allow` and `modify
 
 In the [playground](https://agent-output-guardrails.streamlit.app), open **Use in your app** after a check to copy a Python, API or cURL example.
 
+## Personal data
+
+The [category table](LLD.md#personal-data) lists the 11 defaults and two opt-ins. The opt-ins require this checkout and are unavailable in PyPI 2.0.0. From the project root, install the SDK and English name model once.
+
+```bash
+python -m pip install -e ".[ner]"
+python -m spacy download en_core_web_sm
+```
+
+```python
+from agent_output_guardrails import GuardrailEngine, PolicyConfig
+
+config = PolicyConfig(pii_categories=[
+    *PolicyConfig().pii_categories, "person_name", "bank_account"
+])
+with GuardrailEngine(config=config) as engine:
+    print(engine.validate("Mohan Sharma spent 20$ on Saridon.").output)
+    # [PERSON_NAME] spent 20$ on Saridon.
+    print(engine.validate("Bank account number: 12345678901").output)
+    # Bank account number: [REDACTED_BANK_ACCOUNT]
+```
+
+- A category list replaces the defaults. Keep the expansion above to retain email and phone checks. For bank accounts alone, install the checkout without extras and omit `"person_name"`.
+- The [English spaCy model](https://huggingface.co/spacy/en_core_web_sm) runs locally. The first scan loads it. Scans share a model and run one at a time. If enabled and unavailable, the checker errors and the engine blocks. Test your own languages and inputs before relying on it. [Synthetic results](RESULTS.md#name-detection) show misses and false positives.
+- Bank checks require labels like `bank account`, `account number`, `acct` or `a/c`. A generic account number can also identify a non-bank account. Bare digits can still trigger existing phone, card or Aadhaar rules. Use strings for account fields in JSON. An incompatible schema blocks redacted output.
+- For the local playground, install the checkout with `.[ml,llm,ner]` and Streamlit, install the model as above, then run `python -m streamlit run deploy/streamlit/app.py`. The playground shows which optional categories are active. The hosted app still pins SDK 2.0.0.
+
 ## Enable ML
 
 ```bash

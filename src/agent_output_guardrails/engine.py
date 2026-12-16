@@ -10,7 +10,7 @@ from pydantic import BaseModel, ValidationError
 from agent_output_guardrails.aggregator import AggregatedResults
 from agent_output_guardrails.base import Guardrail
 from agent_output_guardrails.checks.groundedness import GroundednessChecker
-from agent_output_guardrails.checks.pii import PIIScanner, _redact_text
+from agent_output_guardrails.checks.pii import OPTIONAL_CATEGORIES, PIIScanner, _redact_text
 from agent_output_guardrails.checks.schema import SchemaValidator, extract_fenced_json
 from agent_output_guardrails.checks.toxicity import ToxicityScanner
 from agent_output_guardrails.config import PolicyConfig
@@ -197,7 +197,8 @@ class GuardrailEngine:
 
             if "pii" in self.config.enabled:
                 parallel_checks.append(
-                    (self.pii_check, {"parsed": parsed_data, "outside_text": outside_text})
+                    (self.pii_check, {"parsed": parsed_data, "outside_text": outside_text,
+                                      "fence_stripped": schema_result.metadata.get("fence_stripped")})
                 )
             if "toxicity" in self.config.enabled:
                 parallel_checks.append(
@@ -349,7 +350,11 @@ class GuardrailEngine:
             if decision.action == Action.REASK and reask_engine.retries_left > 0:
                 # never send raw PII back to the provider (toxic text never gets here:
                 # toxicity is screened even on schema failure and BLOCKs first)
-                redacted_previous, _ = _redact_text(candidate)
+                # Context-dependent detections can differ on serialized JSON or a
+                # malformed reply. Omit that reply entirely for extended PII policies.
+                redacted_previous = None
+                if not self.pii_check.categories.intersection(OPTIONAL_CATEGORIES):
+                    redacted_previous, _ = _redact_text(candidate)
                 try:
                     candidate = reask_engine.reask(
                         original_prompt=prompt,

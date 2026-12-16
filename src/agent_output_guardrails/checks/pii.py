@@ -1,6 +1,10 @@
-import re
 import json
+import re
+from functools import lru_cache
+from threading import Lock
+
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks.schema import extract_fenced_json
 from agent_output_guardrails.results import GuardrailResult
 
 # Zero-width / invisible chars. Matching runs on a copy with these removed; redaction is
@@ -61,7 +65,41 @@ def _pan_plausible(text: str, m: re.Match) -> bool:
     return bool(PAN_CONTEXT.search(text[max(0, m.start() - 40):m.start()]))
 
 
+# Account length alone is ambiguous. Require a nearby label or a JSON field name.
+_ACCOUNT_LABEL = (
+    r"(?:(?:bank[ _-]*account|a/c|acct)(?:[ _-]*(?:number|no\.?))?|account[ _-]*(?:number|no\.?))"
+)
+_ACCOUNT_DIGITS = re.compile(r"\d(?:[ -]?\d){8,17}")
+_ACCOUNT = re.compile(
+    rf"""\b{_ACCOUNT_LABEL}["']?\s*(?:is\b\s*)?(?:[:=#-]\s*)?["']?"""
+    rf"(?P<number>{_ACCOUNT_DIGITS.pattern})(?![ -]?\d|[\w@])",
+    re.I,
+)
+_ACCOUNT_KEY = re.compile(_ACCOUNT_LABEL, re.I)
+OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name"})
+_MODEL_LOCK = Lock()
+
+
+@lru_cache(maxsize=1)
+def _name_model():
+    # Import only on opt-in. Never download a model while processing a reply.
+    import en_core_web_sm
+
+    return en_core_web_sm.load(exclude=["parser", "tagger", "attribute_ruler", "lemmatizer"])
+
+
+def _person_spans(text: str) -> list[tuple[int, int, str]]:
+    # spaCy memory zones clear per-request vocabulary. No Doc or Span escapes.
+    with _MODEL_LOCK:
+        model = _name_model()
+        with model.memory_zone():
+            return [(e.start_char, e.end_char, "person_name")
+                    for e in model(text).ents if e.label_ == "PERSON"]
+
+
 REPLACEMENTS = {
+    "person_name": "[PERSON_NAME]",
+    "bank_account": "[REDACTED_BANK_ACCOUNT]",
     "upi": "[REDACTED_UPI]",
     "gstin": "[REDACTED_GSTIN]",
     "ifsc": "[REDACTED_IFSC]",
@@ -104,6 +142,8 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
     """Returns (sanitized_text, counts). Match on normalized copy -> overlap drop -> redact original."""
     norm, index_map = _normalize(text)
     spans = []  # (start, end, category) in normalized coordinates
+    if categories and "bank_account" in categories:
+        spans.extend((*m.span("number"), "bank_account") for m in _ACCOUNT.finditer(norm))
     for category, pattern in PATTERNS.items():
         if categories is not None and category not in categories:
             continue
@@ -122,6 +162,9 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
             if category == "pan" and not _pan_plausible(norm, m):
                 continue
             spans.append((m.start(), m.end(), category))
+
+    if categories and "person_name" in categories:
+        spans.extend(_person_spans(norm))
 
     # overlap drop: pehle aaye (higher priority) jeette hain
     kept = []
@@ -153,7 +196,14 @@ def _walk_and_redact(obj, counts, categories):
                 clean_k, c_k = _redact_text(k, categories)
                 for cat, count in c_k.items():
                     counts[cat] = counts.get(cat, 0) + count
-            cleaned[clean_k] = _walk_and_redact(v, counts, categories)
+            if clean_k in cleaned:
+                raise ValueError("PII redaction would merge JSON keys")
+            if ("bank_account" in categories and isinstance(k, str) and _ACCOUNT_KEY.fullmatch(_normalize(k)[0].strip())
+                    and isinstance(v, (str, int)) and _ACCOUNT_DIGITS.fullmatch(_normalize(str(v))[0].strip())):
+                cleaned[clean_k] = REPLACEMENTS["bank_account"]
+                counts["bank_account"] = counts.get("bank_account", 0) + 1
+            else:
+                cleaned[clean_k] = _walk_and_redact(v, counts, categories)
         return cleaned
     if isinstance(obj, list):
         return [_walk_and_redact(item, counts, categories) for item in obj]
@@ -165,7 +215,7 @@ class PIIScanner(Guardrail):
 
     def __init__(self, categories: list[str] | None = None):
         self.categories = frozenset(PATTERNS if categories is None else categories)
-        if not self.categories or self.categories.difference(PATTERNS):
+        if not self.categories or self.categories.difference(PATTERNS, OPTIONAL_CATEGORIES):
             raise ValueError("Expected one or more known PII categories")
 
     def _check(self, candidate: str, context: dict | None = None) -> GuardrailResult:
@@ -176,6 +226,19 @@ class PIIScanner(Guardrail):
         undeclared: dict[str, int] = {}
         if parsed is not None:
             cleaned = _walk_and_redact(parsed, counts, self.categories)
+            # Compare names in the same context. Running NER over serialized JSON
+            # can invent matches from punctuation and miss Unicode escapes.
+            raw_categories = self.categories
+            if "person_name" in raw_categories:
+                raw_categories = raw_categories - {"person_name"}
+                body = extract_fenced_json(candidate) if ctx.get("fence_stripped") else None
+                raw = json.loads(body[0] if body else candidate)
+                if raw != parsed:
+                    name_counts = {}
+                    _walk_and_redact(raw, name_counts, {"person_name"})
+                    extra = name_counts.get("person_name", 0) - counts.get("person_name", 0)
+                    if extra > 0:
+                        undeclared["person_name"] = extra
             # prose outside a stripped code fence is never shipped, but it is still scanned
             outside = ctx.get("outside_text")
             if outside:
@@ -184,7 +247,7 @@ class PIIScanner(Guardrail):
                     counts[k] = counts.get(k, 0) + v
             # Whole raw answer too: PII in fields the schema does not declare is dropped
             # (never shipped) but reported. Raw minus declared+prose = what sat in undeclared fields.
-            _, raw_counts = _redact_text(candidate, self.categories)
+            _, raw_counts = _redact_text(candidate, raw_categories)
             for k, v in raw_counts.items():
                 extra = v - counts.get(k, 0)
                 if extra > 0:

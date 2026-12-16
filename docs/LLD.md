@@ -37,6 +37,7 @@ Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic 
 
 | Category | What matches | Replacement |
 |---|---|---|
+| Bank account (optional, `bank_account`) | Labelled 9–18 digits, optionally separated by spaces or hyphens. Includes JSON fields like `bank_account` and `account_number`. | `[REDACTED_BANK_ACCOUNT]` |
 | UPI | Selected payment handles such as `@upi` and `@ybl` | `[REDACTED_UPI]` |
 | GSTIN | Common 15-character PAN-based form | `[REDACTED_GSTIN]` |
 | IFSC | Four letters, zero and six alphanumeric characters | `[REDACTED_IFSC]` |
@@ -48,6 +49,9 @@ Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic 
 | Email | Standard and disguised forms like “a at b dot com” | `[REDACTED_EMAIL]` |
 | PAN | Five letters, four digits and a letter. Mixed case needs a holder code or nearby keyword. | `[REDACTED_ID]` |
 | IP | Four dotted numeric groups | `[REDACTED_IP]` |
+| Person (optional, `person_name`) | English model PERSON spans | `[PERSON_NAME]` |
+
+[Enable optional categories](README.md#personal-data). The scanner has no dedicated rules for addresses, dates of birth, employee or customer IDs, IPv6, OTPs, CVVs or credentials. International phone formats and UPI handles have limited coverage. A 12-digit order ID can match Aadhaar.
 
 These patterns flag possible identifiers. They do not verify registration or cover every format. See the [RBI IFSC description](https://www.rbi.org.in/CommonPerson/english/scripts/FAQs.aspx?Id=274) and [GSTIN structure](https://cga.gov.in/DownloadPDF.aspx?filenameid=1908#page=189).
 
@@ -89,7 +93,7 @@ PII runs inline. Each engine shares up to two workers across requests for toxici
 
 [run()](../src/agent_output_guardrails/engine.py) needs a provider implementing `complete(prompt, **kwargs) -> str`. The default budget allows three calls to `complete`, including the first. Each retry checks the new response from scratch.
 
-The [repair prompt](../src/agent_output_guardrails/reask.py) includes the original prompt, policy feedback, the redacted previous answer and any supplied source. It rewrites section-like headers in feedback, previous answers and source text. Review prompts and sources before sending them to a provider.
+The [repair prompt](../src/agent_output_guardrails/reask.py) includes the original prompt, policy feedback, and any supplied source. It also includes the previous answer scrubbed with the 11 default rules unless either optional PII category is configured. In that case it omits the previous answer. It rewrites section-like headers in feedback, previous answers and source text. Review prompts and sources before sending them to a provider.
 
 - `FakeProvider` returns scripted answers in order and records call history.
 - `GeminiProvider` needs the `llm` extra and an API key. It can retry timeouts and server errors or switch models within one call. See [provider rules](../src/agent_output_guardrails/providers.py).

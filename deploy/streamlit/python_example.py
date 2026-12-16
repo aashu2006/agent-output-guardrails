@@ -15,6 +15,13 @@ def python_example(config: PolicyConfig, schema_text: str | None, has_source: bo
     checks = [name for name in config.enabled if name != "schema" or schema_text is not None]
     needs_ml = "groundedness" in checks or "toxicity" in checks
     install = ML_INSTALL if needs_ml else CORE_INSTALL
+    names = "person_name" in config.pii_categories
+    if names or "bank_account" in config.pii_categories:
+        extras = [key for key, enabled in (("ml", needs_ml), ("ner", names)) if enabled]
+        suffix = f"[{','.join(extras)}]" if extras else ""
+        install = f'python -m pip install ".{suffix}"'
+        if names:
+            install += "\npython -m spacy download en_core_web_sm"
     imports = "from agent_output_guardrails import GuardrailEngine, PolicyConfig"
     args = "config=config"
     setup = []

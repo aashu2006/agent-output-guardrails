@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- [Optional PII checks](docs/README.md#personal-data) add local English name recognition and labelled bank account numbers. Existing SDK policies and dependencies stay unchanged.
+- Policies selecting either category omit the previous reply from retries. This reduces context for repairs. Prompts and sources still reach the provider.
+- Redaction now blocks if two JSON keys would collapse into one, preventing silent data loss.
+
 ## 2.0.0
 
 The Python import changed to `agent_output_guardrails`. The install name stays `agent-output-guardrails`.
