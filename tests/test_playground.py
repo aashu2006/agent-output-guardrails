@@ -100,7 +100,7 @@ def test_playground_validation_first(monkeypatch):
     assert "Remove it and check again" in result_text()
     install, snippet = ui.session_state["val_result"]["python_example"]
     assert "bank_account" in snippet and ("person_name" in snippet) == NAMES
-    assert install.startswith('python -m pip install ".[ml') and "We know your address" not in snippet
+    assert install.startswith('python -m pip install "agent-output-guardrails[ml') and ">=2.1.0" in install and "We know your address" not in snippet
     example = next(item for item in ui.expander if item.label == "Use in your app")
     assert example in ui.tabs[0].expander
     assert all(example not in col.expander for col in ui.tabs[0].columns)

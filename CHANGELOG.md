@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - [Optional PII checks](docs/README.md#personal-data) add local English name recognition, labelled bank account numbers and [eight types of secrets](docs/README.md#secrets). Existing SDK policies and dependencies stay unchanged.
 - Decision summaries now exclude numeric JSON payloads that previously looked like category counts. The playground withholds original model replies when the personal data check reports a match or cannot run.

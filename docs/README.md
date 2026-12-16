@@ -8,10 +8,10 @@ In the [playground](https://agent-output-guardrails.streamlit.app), open **Use i
 
 ## Personal data
 
-The [category table](LLD.md#personal-data) lists the 11 defaults and 10 opt-ins. The opt-ins require this checkout and are unavailable in PyPI 2.0.0. For [secrets](#secrets) alone, skip the name model. For names, run these commands from the project root.
+The [category table](LLD.md#personal-data) lists the 11 defaults and 10 opt-ins. The opt-ins require SDK 2.1.0 or later. For [secrets](#secrets) alone, skip the name model. For names, install the SDK and model once.
 
 ```bash
-python -m pip install -e ".[ner]"
+python -m pip install "agent-output-guardrails[ner]>=2.1.0"
 python -m spacy download en_core_web_sm
 ```
 
@@ -28,14 +28,14 @@ with GuardrailEngine(config=config) as engine:
     # Bank account number: [REDACTED_BANK_ACCOUNT]
 ```
 
-- A category list replaces the defaults. Keep the expansion above to retain email and phone checks. For bank accounts alone, install the checkout without extras and omit `"person_name"`.
+- A category list replaces the defaults. Keep the expansion above to retain email and phone checks. For bank accounts alone, install the SDK without extras and omit `"person_name"`.
 - The [English spaCy model](https://huggingface.co/spacy/en_core_web_sm) runs locally. The first scan loads it. Scans share a model and run one at a time. If enabled and unavailable, the checker errors and the engine blocks. Test your own languages and inputs before relying on it. [Synthetic results](RESULTS.md#name-detection) show misses and false positives.
 - Bank checks require labels like `bank account`, `account number`, `acct` or `a/c`. A generic account number can also identify a non-bank account. Bare digits can still trigger existing phone, card or Aadhaar rules. Use strings for account fields in JSON. An incompatible schema blocks redacted output.
-- For the local playground, install the checkout with `.[ml,llm,ner]` and Streamlit, install the model as above, then run `python -m streamlit run deploy/streamlit/app.py`. The playground shows which optional categories are active. The hosted app still pins SDK 2.0.0.
+- For the local playground, install the checkout with `.[ml,llm,ner]` and Streamlit, install the model as above, then run `python -m streamlit run deploy/streamlit/app.py`. The playground shows which optional categories are active.
 
 ## Secrets
 
-Install this checkout with `python -m pip install -e .`. All eight secret checks run locally without extra packages. Enable them together or add individual [category names](LLD.md#personal-data) to `pii_categories`.
+Install with `python -m pip install "agent-output-guardrails>=2.1.0"`. All eight secret checks run locally without extra packages. Enable them together or add individual [category names](LLD.md#personal-data) to `pii_categories`.
 
 ```python
 from agent_output_guardrails import GuardrailEngine, PolicyConfig, SECRET_CATEGORIES

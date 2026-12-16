@@ -2,6 +2,10 @@
 
 On 15 December 2026, all [68 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
 
+## 2.1.0 release checks
+
+The core run passed 451 tests and skipped 51 optional tests. With cached ML models, 501 passed and the English name test skipped. Adding the local name model brought the total to 502 passed with no skips. No run had failures or expected failures.
+
 ## Secret detection
 
 Run `python -m benchmarks.secret_cases` from the checkout. With all eight secret categories enabled, the scanner masked the expected spans in 39/39 [synthetic examples](../benchmarks/secret_cases.py) and left 27/27 controls unchanged. These are regression fixtures used during development. Production precision and recall are unknown.

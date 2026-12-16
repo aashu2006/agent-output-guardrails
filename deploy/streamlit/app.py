@@ -41,7 +41,7 @@ from agent_output_guardrails import (  # noqa: E402
     Action, Decision, FakeProvider, GeminiProvider, GuardrailEngine, LLMProvider, PolicyConfig,
 )
 import playground_feedback as feedback  # noqa: E402
-from python_example import CORE_INSTALL, ML_INSTALL, python_example  # noqa: E402
+from python_example import CORE_INSTALL, python_example  # noqa: E402
 from agent_output_guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
 from agent_output_guardrails.schema_builder import SchemaSpecError, build_model  # noqa: E402
 
@@ -1225,9 +1225,9 @@ def integration_panel(res: dict) -> None:
     with st.container(key="val_integration"), st.expander("Use in your app"):
         python, api, curl = st.tabs(["Python", "API", "cURL"])
         with python:
-            note("Run from the updated repository checkout. These categories need the unreleased SDK."
-                 if 'pip install ".' in install else
-                 "Use Python 3.10+. Models download on first use." if install == ML_INSTALL else
+            note("Use Python 3.10+. Install the English model before checking names."
+                 if "spacy download" in install else
+                 "Use Python 3.10+. Models download on first use." if "[ml]" in install else
                  "Use Python 3.10+.")
             st.code(install, language="bash", wrap_lines=True)
             note("Uses your checks and sample data." if free_text else
