@@ -56,12 +56,13 @@ def test_playground_validation_first(monkeypatch):
     assert redacted.metadata["checks"]["groundedness"]["status"] == "skipped"
 
     assert ("[PERSON_NAME]" in redacted.output) == NAMES
-    assert ("Names (English model) on." if NAMES else "Names off.") in result_text()
+    assert ("Names use an English model." if NAMES else "Names off.") in result_text()
     assert ("3 removed" if NAMES else "2 removed") in result_text() and "No source given" in result_text()
     assert "JSON shape" not in result_text()
     assert "elapsed" in result_text() and "Timings" not in result_text()
 
-    assert "Secret checks on." in result_text()
+    assert "labelled bank accounts and secrets" in result_text()
+    assert "Use sample data only." in result_text()
 
     # Simulate a result saved before the status field was introduced.
     def replay_legacy(decision, counts):

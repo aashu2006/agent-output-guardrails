@@ -96,4 +96,6 @@ def test_playground_pins_sdk_with_current_import_name():
     assert len(sdk) == 1
     match = re.fullmatch(r"agent-output-guardrails\[([^]]+)\]==(\d+)\.\d+\.\d+", sdk[0])
     assert match and int(match[2]) >= 2
-    assert {"ml", "llm"} <= set(match[1].split(","))
+    assert {"ml", "llm", "ner"} <= set(match[1].split(","))
+    assert sdk[0].endswith("==2.1.0")
+    assert "en-core-web-sm @ https://" in path.read_text()
