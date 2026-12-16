@@ -39,6 +39,7 @@ from pydantic import BaseModel  # noqa: E402
 from agent_output_guardrails import (  # noqa: E402
     Action, Decision, FakeProvider, GeminiProvider, GuardrailEngine, LLMProvider, PolicyConfig,
 )
+import playground_feedback as feedback  # noqa: E402
 from python_example import CORE_INSTALL, ML_INSTALL, python_example  # noqa: E402
 from agent_output_guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
 from agent_output_guardrails.schema_builder import SchemaSpecError, build_model  # noqa: E402
@@ -300,6 +301,11 @@ button:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
 .st-key-theme_bar a[href]:last-child { margin-right: 8px; padding-right: 16px;
   background: linear-gradient(var(--border), var(--border)) right center / 1px 22px no-repeat; }
+.st-key-feedback_panel { margin-top: 1rem; }
+.st-key-feedback_panel [data-baseweb="input"],
+.st-key-feedback_panel input { background: var(--surface); color: var(--fg); }
+.st-key-feedback_panel [data-baseweb="input"] { border-color: var(--border); }
+.st-key-feedback_panel [data-baseweb="input"]:focus-within { border-color: var(--accent); }
 .st-key-quick_install { padding-top: 1rem; }
 .st-key-quick_install [data-testid="stCode"] { margin-top: 6px; }
 .st-key-theme_bar button { min-height: 44px !important; padding: 0 6px !important; border: none !important;
@@ -1395,3 +1401,51 @@ with tab_how:
         f'<div><dt style="color:{color}">{esc(word)}</dt><dd>{esc(text)}</dd></div>'
         for word, color, text in DECISION_LINES) + "</dl>")
     note("Source checks compare claims with the text you provide. Without a source, the playground skips that check.")
+
+
+
+@st.fragment
+def feedback_section() -> None:
+    try:
+        sheet = st.secrets.get("feedback")
+    except FileNotFoundError:
+        sheet = None
+    if sheet is None and not feedback.LOCAL_FILE.is_file():
+        return
+
+    with st.container(key="feedback_panel"):
+        if st.session_state.get("feedback_sent"):
+            note("Thanks for the feedback!", GREEN)
+            return
+        panel = st.empty()
+        with panel.expander("Share feedback"):
+            note("Only your answers here are saved. Leave out private data and model replies.")
+            with st.form("feedback_form", border=False):
+                rating = st.radio("How was the playground? (required)", feedback.RATINGS,
+                                  index=None, horizontal=True, key="fb_rating")
+                interest = st.radio("Would you use the Python SDK in your app?", feedback.INTEREST,
+                                    index=None, horizontal=True, key="fb_interest")
+                comments = st.text_area("What worked or didn’t? (optional)", max_chars=600,
+                                        height=80, key="fb_comments")
+                requests = st.text_input("What would you improve or add? (optional)",
+                                         max_chars=300, key="fb_requests")
+                contact = st.text_input("Email or handle for a follow-up (optional)",
+                                        max_chars=120, key="fb_contact")
+                submitted = st.form_submit_button("Send feedback")
+            if not submitted:
+                return
+            if not rating:
+                st.warning("Pick an overall rating to send feedback.")
+                return
+            try:
+                feedback.save_feedback(sheet, rating, comments, requests, interest, contact)
+            except Exception:
+                # Provider errors can include private data. Never echo them.
+                st.error("Couldn’t confirm delivery. Your answers are still here. Please try again later.")
+                return
+            st.session_state["feedback_sent"] = True
+        with panel.container():
+            note("Thanks for the feedback!", GREEN)
+
+
+feedback_section()
