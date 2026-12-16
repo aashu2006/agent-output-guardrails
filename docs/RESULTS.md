@@ -2,6 +2,40 @@
 
 On 15 December 2026, all [68 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
 
+## 2.1.0 release checks
+
+The core run passed 451 tests and skipped 51 optional tests. With cached ML models, 501 passed and the English name test skipped. Adding the local name model brought the total to 502 passed with no skips. No run had failures or expected failures.
+
+## Secret detection
+
+Run `python -m benchmarks.secret_cases` from the checkout. With all eight secret categories enabled, the scanner masked the expected spans in 39/39 [synthetic examples](../benchmarks/secret_cases.py) and left 27/27 controls unchanged. These are regression fixtures used during development. Production precision and recall are unknown.
+
+16 December 2026, Apple M5, 10 cores, 24 GB, macOS, Python 3.14.7. Each engine run used one caller and 100 warm requests.
+
+| Checks | Input | p95 |
+|---|---|---:|
+| Default PII | [Order, OTP and API key](README.md#secrets) | 0.14 ms |
+| Default PII plus eight secret checks | Same reply | 0.20 ms |
+| Schema and default PII | Standard benchmark | 0.39 ms |
+| Schema, default PII, toxicity and groundedness | Standard benchmark | 53.30 ms |
+
+The [standard runs](README.md#run-the-checks) excluded secret detection. Both four-check runs exceeded the 50 ms target. The earlier run overlapped with other local tests and measured 73.64 ms p95.
+
+## Name detection
+
+On 16 December 2026, [30 synthetic replies](../benchmarks/name_bench.py) tested spaCy 3.8.21 with `en_core_web_sm` 3.8.0. Run `python -m benchmarks.name_bench` after [setup](README.md#personal-data). These are small regression probes, including the two motivating examples. They cannot estimate production accuracy.
+
+| Input | Exact names / expected | Extra spans |
+|---|---:|---:|
+| Indian names in English sentences | 8/10 | 0 |
+| Hinglish | 3/5 | 2 |
+| Devanagari | 0/5 | 0 |
+| 10 controls without people | 0/0 | 0 |
+
+Apple M5, 10 cores, 24 GB, macOS, Python 3.14.7. One caller, 100 warm requests per configuration. PII alone on the same contact sentence measured 0.08 ms p95 with defaults, 0.09 ms with bank accounts added and 3.09 ms with both opt-ins. The first call with names took 1.50 s. JSON can require multiple model calls per reply.
+
+Separately, the [standard benchmark](README.md#run-the-checks) measured 0.38 ms p95 for schema and default PII and 74.83 ms with toxicity and groundedness added, above the 50 ms target. Both runs excluded the optional categories.
+
 ## Source checks
 
 The 207 examples are split across four datasets. Each new scenario pairs one source with a supported answer, a contradiction and an unsupported claim. The new splits use different sources.
