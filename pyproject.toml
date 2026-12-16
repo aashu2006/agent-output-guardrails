@@ -1,6 +1,6 @@
 [project]
 name = "agent-output-guardrails"
-version = "2.0.0"
+version = "2.1.0"
 description = "Validate AI replies, redact personal data and check claims against a source."
 readme = "docs/PYPI.md"
 keywords = ["llm", "guardrails", "pii", "redaction", "validation"]
@@ -19,6 +19,7 @@ Changelog = "https://github.com/aashu2006/agent-output-guardrails/blob/dev/CHANG
 [project.optional-dependencies]
 dev = ["pytest>=8", "pyyaml>=6", "httpx>=0.27,<1"]
 api = ["fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pyyaml>=6"]
+ner = ["spacy>=3.8.11,<3.9"]
 ml = ["transformers>=4.30", "torch>=2.0"]
 llm = ["google-genai>=1.0"]
 config = ["pyyaml>=6"]

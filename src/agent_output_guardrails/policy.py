@@ -20,6 +20,12 @@ class Decision(BaseModel):
     metadata: dict = Field(default_factory=dict)
 
 
+_SAFE_METRICS = frozenset({
+    "score", "threshold", "t_low", "implied_threat", "fence_stripped", "prose_outside_fence",
+    "missing_source", "unverified", "skipped", "sentences_total", "sentences_skipped",
+    "claims_evaluated", "ungrounded_count", "source_chunks_total", "source_chunks_ranked",
+    "source_truncated",
+})
 _SAFE_KEY = re.compile(r"^[a-z_]{1,32}$")
 
 
@@ -28,11 +34,9 @@ def _safe_counts(metadata: dict) -> dict:
     Never parsed values, lists, or strings (which may carry raw text / PII)."""
     out: dict = {}
     for key, value in metadata.items():
-        if not isinstance(key, str) or not _SAFE_KEY.match(key):
-            continue
-        if isinstance(value, (bool, int, float)):
+        if key in _SAFE_METRICS and isinstance(value, (bool, int, float)):
             out[key] = value
-        elif isinstance(value, dict) and all(
+        elif key in {"found", "undeclared"} and isinstance(value, dict) and all(
             isinstance(k, str) and _SAFE_KEY.match(k) and isinstance(v, int) and not isinstance(v, bool)
             for k, v in value.items()
         ):

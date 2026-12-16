@@ -25,6 +25,8 @@ The ML checks load models by name. These are the cached revisions tested locally
 
 All three model cards list Apache 2.0. The project code uses [Apache 2.0](../LICENSE). Check each model card separately before redistributing weights.
 
+The optional name checker uses [spaCy en_core_web_sm](https://huggingface.co/spacy/en_core_web_sm) 3.8.0 (MIT), installed separately. For the name tests, install `.[ner]` and run `python -m spacy download en_core_web_sm`.
+
 ## Release checklist
 
 1. Review the changes on `dev`. Match the version in `pyproject.toml` and `CHANGELOG.md`.
