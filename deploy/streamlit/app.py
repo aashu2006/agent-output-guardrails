@@ -201,6 +201,22 @@ PII_NAMES = {
     "ip": ("IP address", "IP addresses"),
 }
 
+# Community Cloud places fixed controls over the regular page. Inset the
+# scroll area itself so content stays clear even halfway through a scroll.
+TOOLBAR_CLEARANCE = """
+<style>
+@media (max-width: 740px) {
+  [data-testid="stMain"] {
+    --cloud-top: 52px;
+    --cloud-bottom: 56px;
+    margin-top: var(--cloud-top);
+    height: calc(100% - var(--cloud-top) - var(--cloud-bottom));
+  }
+  [data-testid="stMainBlockContainer"] { padding-block: 0 1rem; }
+}
+</style>
+"""
+
 CSS = """
 <style>
 :root {
@@ -1434,7 +1450,8 @@ def _project_link(name: str, url: str) -> str:
             f'{icon}<span>{name}</span></a>')
 
 
-html_block(palette_css(st.session_state.get("theme")) + CSS)
+clearance = "" if getattr(st.context, "is_embedded", False) else TOOLBAR_CLEARANCE
+html_block(palette_css(st.session_state.get("theme")) + CSS + clearance)
 with st.container(key="masthead", gap=None):
     with st.container(key="theme_bar", horizontal=True, gap=None, width="content"):
         html_block(_project_link("GitHub", REPO_URL) + _project_link("PyPI", PYPI_URL))
