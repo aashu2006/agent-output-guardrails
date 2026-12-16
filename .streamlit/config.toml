@@ -1,7 +1,7 @@
 # Read from the working directory: run `streamlit run deploy/streamlit/app.py` from the repo root
 # (Streamlit Community Cloud does this too).
 #
-# This is the dark base. The app has its own Light · Dark toggle (light by default) and sets every
+# This is the dark base. The app follows the system until a theme is selected and sets every
 # colour through CSS variables in app.py, so the colours here only matter before that CSS loads.
 # Fonts: Verdana (system, set in app.py CSS) everywhere, IBM Plex Mono for code and numbers. That
 # is the only web font loaded.

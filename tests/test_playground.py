@@ -29,6 +29,14 @@ def test_playground_validation_first(monkeypatch):
     assert 'href="https://github.com/aashu2006/agent-output-guardrails"' in markup
 
     assert 'href="https://pypi.org/project/agent-output-guardrails/"' in markup
+    for label in ("GitHub", "PyPI"):
+        assert f'aria-label="{label}"><svg aria-hidden="true"' in markup
+        assert f"</svg><span>{label}</span>" in markup
+    for mode in ("light", "dark"):
+        assert f"@media (prefers-color-scheme: {mode})" in markup
+        assert f".st-key-theme_bar .st-key-theme_{mode} {{ display: none;" in markup
+    assert "calc(3 * var(--tap-width) + 6px)" in markup
+    assert "#ffc91d" in markup and "#3775a9" in markup
     assert [item.value for item in ui.tabs[0].code] == ["python -m pip install agent-output-guardrails"]
 
     def result_text():
@@ -200,6 +208,9 @@ def test_retry_highlight_tracks_the_selected_demo(monkeypatch):
 
     ui.button(key="theme_dark").click().run()
     assert ui.session_state["theme"] == "dark"
+    assert not any("prefers-color-scheme:" in item.value for item in ui.markdown)
+    assert any(".st-key-theme_bar .st-key-theme_dark { display: none;" in item.value
+               for item in ui.markdown)
     assert highlighted() == ["broken"]
     ui.button(key="theme_light").click().run()
     assert ui.session_state["theme"] == "light"

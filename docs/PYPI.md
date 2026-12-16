@@ -2,7 +2,7 @@
 
 I check AI replies before users see them. I redact personal data, validate JSON and flag toxic or unsupported answers.
 
-[Try the playground](https://agent-output-guardrails.streamlit.app) · [Read the docs](https://github.com/aashu2006/agent-output-guardrails#readme)
+[Try the playground](https://agent-output-guardrails.streamlit.app/?embed=true) · [Read the docs](https://github.com/aashu2006/agent-output-guardrails#readme)
 
 ## Try it
 
