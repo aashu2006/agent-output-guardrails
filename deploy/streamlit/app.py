@@ -158,7 +158,7 @@ DECISION_WORDS = {
 
 CHECK_NAMES = {
     "schema": "JSON shape",
-    "pii": "Personal data",
+    "pii": "Personal data and secrets",
     "toxicity": "Toxic language",
     "groundedness": "Backed by the source",
 }
@@ -472,7 +472,7 @@ DECISION_LINES = [
 def _make_config(enabled: list[str]) -> PolicyConfig:
     # Source context is optional in this demo, so groundedness is skipped (not failed)
     # when it is empty. The library default is to fail closed.
-    # Cloud still pins 2.0.0 until the next SDK release.
+    # Keep older installs usable while the hosted app refreshes dependencies.
     from agent_output_guardrails.checks import pii
 
     categories = PolicyConfig().pii_categories
@@ -1261,7 +1261,7 @@ def validation_guide(json_mode: bool) -> None:
     """Preview available checks without implying any have run."""
     guide = {
         "schema": "Check required fields and value types.",
-        "pii": "Hide emails, phones and other identifiers. Use synthetic samples only. " + PII_COVERAGE,
+        "pii": "Hide emails, phone numbers and other identifiers. " + PII_COVERAGE,
         "toxicity": "Block replies with insults or threats.",
         "groundedness": "Add a source to check claims against it.",
     }
@@ -1275,7 +1275,7 @@ def validation_guide(json_mode: bool) -> None:
     html_block(f'<div class="g-decision"><div class="word">What gets checked</div>'
                f'<div class="why">{prompt}</div><dl class="g-guide">{rows}</dl></div>')
     with st.container(key="quick_install", gap=None):
-        note("Install for Python 3.10+")
+        note("Install the core SDK for Python 3.10+")
         st.code(CORE_INSTALL, language="bash", wrap_lines=True)
 
 
@@ -1291,6 +1291,7 @@ def validate_section() -> None:
             html_block("<style>.stApp .st-key-val_response textarea "
                        "{ font-family: var(--mono) !important; }</style>")
         with st.form("validate_form", border=False):
+            note("Use sample data only. Keep real credentials and customer details private.")
             st.text_area("Model answer", key="val_response", height=120, max_chars=MAX_RESPONSE_CHARS)
             if json_mode:
                 st.text_area("Schema", key="val_schema", height=80, help=SCHEMA_HELP)
@@ -1402,9 +1403,9 @@ if not _warm["ready"]:
                    "first visit and takes 10 to 40 seconds.</div>")
 ENGINE, DISABLED = load_engine()
 PII_COVERAGE = (
-    ("Names (English model) on. " if "person_name" in ENGINE.config.pii_categories else "Names off. ")
-    + ("Labelled bank accounts on." if "bank_account" in ENGINE.config.pii_categories else "Bank accounts off.")
-    + (" Secret checks on." if "password" in ENGINE.config.pii_categories else " Secret checks off.")
+    ("Names use an English model. " if "person_name" in ENGINE.config.pii_categories else "Names off. ")
+    + ("Includes labelled bank accounts and secrets." if "password" in ENGINE.config.pii_categories
+       else "Bank and secret checks off.")
 )
 _client, _client_note = load_gemini_client()
 _warm["ready"] = True
