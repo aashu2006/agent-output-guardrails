@@ -5,3 +5,6 @@ __pycache__/
 .env
 *.egg-info/
 .streamlit/secrets.toml
+
+# Local outreach and opt-in playground feedback
+/.private/
