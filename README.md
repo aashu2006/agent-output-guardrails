@@ -34,6 +34,6 @@ Email [REDACTED_EMAIL]
 - Validate [JSON replies](examples/quickstart.py) with Pydantic.
 - [Enable ML](docs/README.md#enable-ml) to flag toxicity or check claims against a source.
 
-[**Use HTTP**](docs/API.md) · [**Run the checks**](docs/README.md#run-the-checks)
+[**Use HTTP**](docs/API.md) · [**Run the checks**](docs/README.md#run-the-checks) · [**Local benchmarks**](docs/BENCHMARKS.md)
 
 ![Orange cat swatting a bug](docs/cat.gif)

@@ -33,7 +33,7 @@ Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic 
 
 ## Personal data
 
-[PIIScanner](../src/agent_output_guardrails/checks/pii.py) checks enabled categories. Overlapping [secret matches](../src/agent_output_guardrails/checks/secret_patterns.py) are merged first. They take priority over other identifiers. Labelled bank and personal details precede contact matches. International numbers, IPv6 and labelled VPAs precede legacy patterns to avoid partial matches. Person names run last.
+[PIIScanner](../src/agent_output_guardrails/checks/pii.py) checks enabled categories. Overlapping [secret matches](../src/agent_output_guardrails/checks/secret_patterns.py) are merged first. They take priority over other identifiers. Labelled bank and personal details precede contact matches. A phone match supersedes a shorter employee or customer ID starting at the same position. International numbers, IPv6 and labelled VPAs precede legacy patterns to avoid partial matches. Person names run last.
 
 | Category | What matches | Replacement |
 |---|---|---|
@@ -47,7 +47,7 @@ Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic 
 | Card security code (optional, `cvv`) | 3–4 digits labelled CVV, CVC, CVV2 or CVC2 | `[REDACTED_CVV]` |
 | Bank account (optional, `bank_account`) | Labelled 9–18 digits, optionally separated by spaces or hyphens. Includes JSON fields like `bank_account` and `account_number`. | `[REDACTED_BANK_ACCOUNT]` |
 | Birth date (optional, `dob`) | A birth label or field and a valid calendar date with a four-digit year | `[REDACTED_DOB]` |
-| Address (optional, `address`) | A labelled building number with a unit, street or locality marker and an optional city/postcode line | `[REDACTED_ADDRESS]` |
+| Address (optional, `address`) | A labelled building number with a unit, street or locality marker and an optional street continuation followed by a city/postcode line | `[REDACTED_ADDRESS]` |
 | Customer ID (optional, `customer_id`) | Labelled customer, cust or client ID or number | `[REDACTED_CUSTOMER_ID]` |
 | Employee ID (optional, `employee_id`) | Labelled employee, emp or staff ID or number | `[REDACTED_EMPLOYEE_ID]` |
 | UPI | Selected handles such as `@upi`, `@ybl` or `@kotak` and labelled VPAs with a single handle | `[REDACTED_UPI]` |

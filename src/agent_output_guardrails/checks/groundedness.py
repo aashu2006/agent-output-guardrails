@@ -1,10 +1,10 @@
 import re
 from hashlib import sha256
-from threading import Lock
 from decimal import Decimal
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks._model_loading import MODEL_LOAD_LOCK
 from agent_output_guardrails.results import GuardrailResult
 
 # Defaults from system architecture plan
@@ -28,6 +28,18 @@ EMBED_BATCH_SIZE = 32
 #   nli_classifier([(premise, hypothesis), ...]) -> entailment probability per pair
 Embedder = Callable[[list[str], list[str]], list[list[float]]]
 NLIClassifier = Callable[[list[tuple[str, str]]], list[float]]
+
+_Item = TypeVar("_Item", str, tuple[str, str])
+
+
+def _unique_inputs(items: list[_Item]) -> tuple[list[_Item], list[int] | None]:
+    """Map repeated inputs back to their original rows within one model call."""
+    unique = list(dict.fromkeys(items))
+    if len(unique) == len(items):
+        return items, None
+    index = {value: i for i, value in enumerate(unique)}
+    return unique, [index[value] for value in items]
+
 
 _PUNCT = r"[\s]*[,!.:;\-–—]+\s*"
 
@@ -218,6 +230,17 @@ def _conflicting_detail(premise: str, claim: str) -> bool:
                 if len(other) >= 4 and other[0].istitle() and " ".join(other[1:4]).lower() == predicate:
                     return True
 
+    # A value elsewhere in the same paragraph may belong to a different
+    # item. Compare explicit bindings only, independent of clause order.
+    bindings = {}
+    for match in _BOUND_VALUE.finditer(premise):
+        key, value = _binding(match)
+        bindings.setdefault(key, set()).add(value)
+    for match in _BOUND_VALUE.finditer(claim):
+        key, value = _binding(match)
+        if key in bindings and value not in bindings[key]:
+            return True
+
     # Compare numeric literals only when both sides give a value in the same unit.
     for match in _QUANTITY.finditer(claim):
         unit = match["unit"].lower().rstrip("s")
@@ -233,6 +256,17 @@ def _conflicting_detail(premise: str, claim: str) -> bool:
 
 
 _PRICE = re.compile(r"([₹$€£])\s*(\d+(?:,\d+)*(?:\.\d+)?)")
+_BOUND_VALUE = re.compile(
+    rf"\b(?P<item>\w+)\s+(?P<verb>costs?|paid|is|was|starts?|ends?|ships?|arrives?)\s+"
+    rf"(?:on\s+)?(?:{_PRICE.pattern}|(?P<date>\d{{4}}-\d{{2}}-\d{{2}}\b))", re.I,
+)
+
+
+def _binding(match: re.Match):
+    item, verb, currency, amount, date = match.groups()
+    return (item.lower(), verb.lower(), currency), date or Decimal(amount.replace(",", ""))
+
+
 _QUANTITY = re.compile(
     r"(?<![\w.])(?P<number>\d+(?:,\d{3})*(?:\.\d+)?)\s*"
     r"(?P<unit>(?:business )?days?|hours?|minutes?|seconds?|weeks?|months?|years?|"
@@ -283,7 +317,6 @@ class GroundednessChecker(Guardrail):
         self.embedding_model = embedding_model
         self.nli_model = nli_model
         self.window_sentences = None if window_sentences is None else max(1, window_sentences)
-        self._load_lock = Lock()
         self.cache_source_embeddings = cache_source_embeddings
         self._source_cache: tuple[bytes, Any] | None = None
         self._embedder = embedder
@@ -294,7 +327,9 @@ class GroundednessChecker(Guardrail):
         self._source_cache = None
 
     def _get_embedder(self) -> Embedder:
-        with self._load_lock:
+        if self._embedder is not None:
+            return self._embedder
+        with MODEL_LOAD_LOCK:
             return self._load_embedder()
 
     def _load_embedder(self) -> Embedder:
@@ -318,6 +353,7 @@ class GroundednessChecker(Guardrail):
         model.eval()
 
         def _encode(texts: list[str]) -> "torch.Tensor":
+            texts, restore = _unique_inputs(texts)
             out = []
             for i in range(0, len(texts), EMBED_BATCH_SIZE):
                 enc = tokenizer(
@@ -329,7 +365,8 @@ class GroundednessChecker(Guardrail):
                 mask = enc["attention_mask"].unsqueeze(-1).to(hidden.dtype)
                 pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
                 out.append(torch.nn.functional.normalize(pooled, p=2, dim=1))
-            return torch.cat(out)
+            vectors = out[0] if len(out) == 1 else torch.cat(out)
+            return vectors if restore is None else vectors[restore]
 
         def _hf_embedder(claims: list[str], chunks: list[str]) -> list[list[float]]:
             # Key the exact ordered windows, including claim-dependent context.
@@ -363,7 +400,9 @@ class GroundednessChecker(Guardrail):
         return self._embedder
 
     def _get_nli(self) -> NLIClassifier:
-        with self._load_lock:
+        if self._nli_classifier is not None:
+            return self._nli_classifier
+        with MODEL_LOAD_LOCK:
             return self._load_nli()
 
     def _load_nli(self) -> NLIClassifier:
@@ -385,7 +424,7 @@ class GroundednessChecker(Guardrail):
         )
 
         def _hf_nli(pairs: list[tuple[str, str]]) -> list[float]:
-            # Proper cross-encoder text-pair input, all pairs in one batched call
+            pairs, restore = _unique_inputs(pairs)
             outputs = nli_pipe([{"text": p, "text_pair": h} for p, h in pairs])
             scores = []
             for out in outputs:
@@ -398,7 +437,9 @@ class GroundednessChecker(Guardrail):
                 if entail is None:
                     raise ValueError("NLI model returned no entailment label")
                 scores.append(entail)
-            return scores
+            if len(scores) != len(pairs):
+                raise ValueError("NLI classifier returned the wrong number of scores")
+            return scores if restore is None else [scores[i] for i in restore]
 
         self._nli_classifier = _hf_nli
         return self._nli_classifier

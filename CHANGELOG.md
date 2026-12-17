@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add opt-in organization context and experimental FP32 CPU name inference. [Accuracy and performance limits](docs/RESULTS.md#organization-context) include the separate holdout.
+
+- Enable optional Apple GPU inference for Indian names with `device="mps"`. The optional `fp16=True` and `batch_requests=True` settings target concurrent MPS inference. CPU remains the default.
+
+- Allow a local `name_detector` for the opt-in person check. Add a [comparison on 240 synthetic replies](docs/RESULTS.md#india-name-challenge).
+- Serialize first model construction to prevent competing Transformers imports. Warm checks still run concurrently.
+- Add optional `check_workers`, an API engine factory and an [experimental FP32 ONNX backend](docs/BENCHMARKS.md#standalone-onnx). Existing installations keep the same defaults.
+
+- Reuse identical embedding inputs and entailment pairs within each built-in groundedness call. Repeated claims still count individually.
+
+- Preserve spaces after masked cards, ignore impossible IPv4 octets and mask grouped phones in full when an ID label overlaps. Extend labelled addresses, birthdays and name checks.
+- Catch selected indirect threats and swapped prices or ISO dates in matching clauses. See the [reliability evaluation](docs/RESULTS.md#phase-2-reliability).
+
 - Add optional `address`, `dob`, `customer_id` and `employee_id` checks for labelled replies and JSON fields. See [examples and limits](docs/README.md#labelled-personal-data).
 - The 11 default categories and base dependencies stay the same. Existing `phone`, `ip` and `upi` policies can now mask more values, including +44 numbers, IPv6 and labelled VPAs. Review any tests that rely on these values passing through.
 - The optional `ner` extra adds AnyAscii for local transliteration. The English model checks selected contact phrases in a second pass. [Name coverage remains partial](docs/RESULTS.md#name-detection).

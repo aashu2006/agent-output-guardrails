@@ -3,6 +3,7 @@
 import json
 import os
 from contextlib import asynccontextmanager
+from collections.abc import Callable
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -57,12 +58,16 @@ def _warm_models(engine: GuardrailEngine) -> None:
             raise RuntimeError("Model warmup did not reach NLI")
 
 
-def create_app(config: PolicyConfig | None = None) -> FastAPI:
+def create_app(
+    config: PolicyConfig | None = None, *,
+    engine_factory: Callable[..., GuardrailEngine] | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         path = os.getenv("GUARDRAILS_CONFIG")
         policy = config or (PolicyConfig.from_yaml(path) if path else PolicyConfig())
-        with GuardrailEngine(config=policy) as engine:
+        factory = engine_factory or GuardrailEngine
+        with factory(config=policy) as engine:
             if os.getenv("GUARDRAILS_WARMUP") == "1":
                 _warm_models(engine)
             app.state.engine = engine

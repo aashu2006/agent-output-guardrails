@@ -10,6 +10,7 @@ Verifies against latency budgets (target p95 < 200ms).
 import argparse
 import importlib.util
 import statistics
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -231,7 +232,7 @@ def print_benchmark_report(stats: dict[str, Any], skipped: dict[str, str] | None
     for stage, why in (skipped or {}).items():
         print(f"Skipped Stage     : {stage} -> {why}")
     print(f"p95 Latency Target: {stats['target_p95_ms']:.2f} ms")
-    print(f"SLA Verification  : [{status}]")
+    print(f"Budget check      : [{status}]")
     print("-" * 65)
     print(f"{'Metric':<25} {'Value (ms)':<15} {'Target (ms)':<15}")
     print("-" * 65)
@@ -260,6 +261,7 @@ def main() -> None:
     parser.add_argument("--requests", type=int, default=100, help="Number of synthetic requests (default: 100)")
     parser.add_argument("--target-p95", type=float, default=200.0, help="Target p95 latency threshold in ms (default: 200.0)")
     parser.add_argument("--workers", type=int, default=1, help="Concurrent callers sharing one engine")
+    parser.add_argument("--torch-threads", type=int, help="Set intra-op threads in this benchmark process only")
     parser.add_argument("--long-source", action="store_true", help="Append 40 reference sentences")
     parser.add_argument("--cache-source", action="store_true", help="Reuse embeddings for the repeated source")
     mode = parser.add_mutually_exclusive_group()
@@ -270,6 +272,13 @@ def main() -> None:
         parser.error("requests and workers must be positive")
     if args.core_only and (args.cache_source or args.long_source):
         parser.error("source options require groundedness")
+
+    if args.torch_threads is not None:
+        if args.core_only or args.torch_threads < 1:
+            parser.error("--torch-threads requires ML and a positive thread count")
+        import torch
+        torch.set_num_threads(args.torch_threads)
+        print(f"Torch intra-op threads: {torch.get_num_threads()}")
 
     stages = ("pii",) if args.core_only else ("pii", "toxicity", "groundedness")
     config, enabled, skipped = _benchmark_config(stages, args.cache_source)
@@ -304,6 +313,10 @@ def main() -> None:
         if args.api:
             stats["startup_ms"] = startup_ms
     print_benchmark_report(stats, skipped)
+    if sys.platform in ("darwin", "linux"):
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        print(f"Process peak RSS (MiB): {peak / (2**20 if sys.platform == 'darwin' else 1024):.1f}")
     if not stats["sla_passed"]:
         raise SystemExit(1)
 

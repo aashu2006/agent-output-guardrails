@@ -14,7 +14,7 @@ _ADDRESS = r"(?:(?:home|residential|street|mailing|shipping|delivery|postal)[ _-
 _FIELDS = {"dob": re.compile(_DOB, re.I), "address": re.compile(_ADDRESS, re.I)}
 _FIELDS.update({key: re.compile(label, re.I) for key, label in _ID_LABELS.items()})
 _SEPARATOR = r"""(?!\w)["']?[ \t]*(?:is\b[ \t]*)?[:=-]?[ \t]*["']?[ \t]*"""
-_BIRTH_LABEL = re.compile(rf"\b(?:{_DOB}|born[ \t]+on){_SEPARATOR}", re.I)
+_BIRTH_LABEL = re.compile(rf"\b(?:{_DOB}|born[ \t]+on){_SEPARATOR}(?:on[ \t]+)?", re.I)
 # A bare "address" can also be a verb. Require a field separator in that case.
 _ADDRESS_LABEL = re.compile(
     rf"""\b(?:(?!address\b){_ADDRESS}|address(?=["']?[ \t]*(?:[:=-]|is\b))"""
@@ -92,6 +92,9 @@ _CITY_LINE = re.compile(
 )
 
 
+_STREET_LINE = re.compile(r"\r?\n[ \t]*(?P<street>[^\r\n]{2,80})(?=\r?\n)")
+
+
 def _address_end(text: str, start: int) -> int | None:
     number = _START.match(text, start)
     if not number:
@@ -105,7 +108,11 @@ def _address_end(text: str, start: int) -> int | None:
     if not number["unit"] and not _STREET.search(value):
         return None
     if stop and stop.group() in ("\r", "\n") and not re.search(r"\d{5,6}$", value):
-        city = _CITY_LINE.match(text, stop.start(), start + 256)
+        offset = stop.start()
+        street = _STREET_LINE.match(text, offset, start + 256)
+        if street and _STREET.search(street["street"]) and not _STOP.search(street["street"]):
+            offset = street.end()
+        city = _CITY_LINE.match(text, offset, start + 256)
         if city and not _STOP.search(city["city"]) and not re.search(
             r"\b(?:order|reference|invoice|ticket|code|id)\b", city["city"], re.I
         ):
