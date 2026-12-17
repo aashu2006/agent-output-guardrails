@@ -1,9 +1,14 @@
 import json
 import re
+from collections.abc import Callable, Iterable
 from functools import lru_cache
 from threading import Lock
 
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks.contact_patterns import contact_spans, upi_field
+from agent_output_guardrails.checks.indic_ner import IndicDetector
+from agent_output_guardrails.checks.name_context import person_offsets
+from agent_output_guardrails.checks.personal_details import DETAIL_CATEGORIES, detail_field, detail_spans
 from agent_output_guardrails.checks.schema import extract_fenced_json
 from agent_output_guardrails.checks.secret_patterns import SECRET_CATEGORIES, secret_field, secret_spans
 from agent_output_guardrails.results import GuardrailResult
@@ -17,14 +22,14 @@ PATTERNS = {
     # Match the entire identifier before phone, PAN or card patterns see a substring.
     "upi": re.compile(
         r"(?<![\w.+-])[\w.-]{2,64}@(?:upi|ybl|ibl|axl|paytm|oksbi|okhdfcbank|okicici|"
-        r"okaxis|ptaxis|pthdfc|ptsbi|ptyes|apl|ikwik|fam|freecharge|sbi|axisbank|icici)"
+        r"okaxis|okbizaxis|yesbank|yesbankltd|kotak|hdfcbank|indus|aubank|barodampay|pnb|ptaxis|pthdfc|ptsbi|ptyes|apl|ikwik|fam|freecharge|sbi|axisbank|icici)"
         r"(?![\w-]|\.\w)", re.I
     ),
     "gstin": re.compile(r"\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.I),
     "ifsc": re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b", re.I),
     "driving_licence": re.compile(r"\b[A-Z]{2}[ -]?[0-9]{2}[ -]?(?:19|20)[0-9]{2}[ -]?[0-9]{7}\b", re.I),
     "passport": re.compile(r"\b[A-Z][0-9]{7}\b", re.I),
-    "card": re.compile(r"\b(?:\d[ -]?){13,19}\b"),
+    "card": re.compile(r"\b\d(?:[ -]?\d){12,18}\b"),
     "aadhaar": re.compile(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}\b"),
     "phone": re.compile(
         r"(?<!\d)(?<!\d[ .-])(?:\+91[ .-]?|0)?(?:"
@@ -77,7 +82,7 @@ _ACCOUNT = re.compile(
     re.I,
 )
 _ACCOUNT_KEY = re.compile(_ACCOUNT_LABEL, re.I)
-OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name", *SECRET_CATEGORIES})
+OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name", *SECRET_CATEGORIES, *DETAIL_CATEGORIES})
 _MODEL_LOCK = Lock()
 
 
@@ -94,12 +99,11 @@ def _person_spans(text: str) -> list[tuple[int, int, str]]:
     with _MODEL_LOCK:
         model = _name_model()
         with model.memory_zone():
-            return [(e.start_char, e.end_char, "person_name")
-                    for e in model(text).ents if e.label_ == "PERSON"]
+            return [(start, end, "person_name") for start, end in person_offsets(text, model)]
 
 
 REPLACEMENTS = {
-    **{name: f"[REDACTED_{name.upper()}]" for name in SECRET_CATEGORIES},
+    **{name: f"[REDACTED_{name.upper()}]" for name in (*SECRET_CATEGORIES, *DETAIL_CATEGORIES)},
     "person_name": "[PERSON_NAME]",
     "bank_account": "[REDACTED_BANK_ACCOUNT]",
     "upi": "[REDACTED_UPI]",
@@ -140,7 +144,22 @@ def _normalize(text: str) -> tuple[str, list[int]]:
     return "".join(chars), index_map
 
 
-def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[str, dict[str, int]]:
+NameDetector = Callable[[str], Iterable[tuple[int, int]]]
+
+
+def _detected_people(text: str, detector: NameDetector):
+    previous_end = 0
+    for start, end in detector(text):
+        if (type(start) is not int or type(end) is not int
+                or not previous_end <= start < end <= len(text)):
+            raise ValueError("Expected ordered, non-overlapping person offsets")
+        yield start, end, "person_name"
+        previous_end = end
+
+
+def _redact_text(
+    text: str, categories: frozenset[str] | None = None, name_detector: NameDetector | None = None,
+) -> tuple[str, dict[str, int]]:
     """Returns (sanitized_text, counts). Match on normalized copy -> overlap drop -> redact original."""
     norm, index_map = _normalize(text)
     spans = []  # (start, end, category) in normalized coordinates
@@ -148,10 +167,15 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
         spans.extend(secret_spans(norm, categories))
     if categories and "bank_account" in categories:
         spans.extend((*m.span("number"), "bank_account") for m in _ACCOUNT.finditer(norm))
+    if categories and not categories.isdisjoint(DETAIL_CATEGORIES):
+        spans.extend(detail_spans(norm, categories))
+    spans.extend(contact_spans(norm, categories))
     for category, pattern in PATTERNS.items():
         if categories is not None and category not in categories:
             continue
         for m in pattern.finditer(norm):
+            if category == "ip" and any(int(part) > 255 for part in m.group().split(".")):
+                continue
             if category == "passport":
                 # A single letter and seven digits also describes many order codes.
                 prefix = norm[max(0, m.start() - 48):m.start()]
@@ -168,11 +192,15 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
             spans.append((m.start(), m.end(), category))
 
     if categories and "person_name" in categories:
-        spans.extend(_person_spans(norm))
+        spans.extend(_person_spans(norm) if name_detector is None else _detected_people(norm, name_detector))
 
     # overlap drop: pehle aaye (higher priority) jeette hain
     kept = []
     for start, end, cat in spans:
+        # A short labelled ID can be the first group of a longer phone number.
+        if cat == "phone":
+            kept = [(s, e, k) for s, e, k in kept
+                    if not (k in {"customer_id", "employee_id"} and start == s and e < end)]
         overlaps = any(s < end and start < e for s, e, _ in kept)
         if not overlaps:
             kept.append((start, end, cat))
@@ -185,10 +213,22 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
         counts[cat] = counts.get(cat, 0) + 1
     return text, counts
 
-def _walk_and_redact(obj, counts, categories):
+def _normalized_fields(obj):
+    if isinstance(obj, str):
+        yield _normalize(obj)[0]
+    elif isinstance(obj, dict):
+        for key, value in obj.items():
+            yield from _normalized_fields(key)
+            yield from _normalized_fields(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            yield from _normalized_fields(value)
+
+
+def _walk_and_redact(obj, counts, categories, name_detector=None):
     """Parsed dict/list mein recursively ghus ke har string field (keys + values) saaf karo."""
     if isinstance(obj, str):
-        clean, c = _redact_text(obj, categories)
+        clean, c = _redact_text(obj, categories, name_detector)
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
         return clean
@@ -197,35 +237,43 @@ def _walk_and_redact(obj, counts, categories):
         for k, v in obj.items():
             clean_k = k
             if isinstance(k, str):
-                clean_k, c_k = _redact_text(k, categories)
+                clean_k, c_k = _redact_text(k, categories, name_detector)
                 for cat, count in c_k.items():
                     counts[cat] = counts.get(cat, 0) + count
             if clean_k in cleaned:
                 raise ValueError("PII redaction would merge JSON keys")
             category = None
-            if (isinstance(k, str) and isinstance(v, (int, str)) and not isinstance(v, bool)
-                    and not categories.isdisjoint(SECRET_CATEGORIES)):
-                category = secret_field(_normalize(k)[0].strip(), _normalize(str(v))[0].strip(), categories)
+            if isinstance(k, str) and isinstance(v, (str, int)) and not isinstance(v, bool):
+                key = _normalize(k)[0].strip()
+                value = _normalize(str(v))[0].strip()
+                if not categories.isdisjoint(SECRET_CATEGORIES):
+                    category = secret_field(key, value, categories)
+                if not category and "bank_account" in categories and _ACCOUNT_KEY.fullmatch(key):
+                    if _ACCOUNT_DIGITS.fullmatch(value):
+                        category = "bank_account"
+                if not category and not categories.isdisjoint(DETAIL_CATEGORIES):
+                    category = detail_field(key, value, categories)
+                if not category and "upi" in categories and "@" in value and upi_field(key, value):
+                    category = "upi"
             if category:
                 cleaned[clean_k] = REPLACEMENTS[category]
                 counts[category] = counts.get(category, 0) + 1
-            elif ("bank_account" in categories and isinstance(k, str) and _ACCOUNT_KEY.fullmatch(_normalize(k)[0].strip())
-                    and isinstance(v, (str, int)) and _ACCOUNT_DIGITS.fullmatch(_normalize(str(v))[0].strip())):
-                cleaned[clean_k] = REPLACEMENTS["bank_account"]
-                counts["bank_account"] = counts.get("bank_account", 0) + 1
             else:
-                cleaned[clean_k] = _walk_and_redact(v, counts, categories)
+                cleaned[clean_k] = _walk_and_redact(v, counts, categories, name_detector)
         return cleaned
     if isinstance(obj, list):
-        return [_walk_and_redact(item, counts, categories) for item in obj]
+        return [_walk_and_redact(item, counts, categories, name_detector) for item in obj]
     return obj  # numbers, bools, None as-is
 
 
 class PIIScanner(Guardrail):
     name = "pii"
 
-    def __init__(self, categories: list[str] | None = None):
+    def __init__(self, categories: list[str] | None = None, *, name_detector: NameDetector | None = None):
+        self.name_detector = name_detector
         self.categories = frozenset(PATTERNS if categories is None else categories)
+        if name_detector is not None and ("person_name" not in self.categories or not callable(name_detector)):
+            raise ValueError("A name detector requires person_name and a callable")
         if not self.categories or self.categories.difference(PATTERNS, OPTIONAL_CATEGORIES):
             raise ValueError("Expected one or more known PII categories")
 
@@ -236,7 +284,10 @@ class PIIScanner(Guardrail):
 
         undeclared: dict[str, int] = {}
         if parsed is not None:
-            cleaned = _walk_and_redact(parsed, counts, self.categories)
+            detector = self.name_detector
+            if isinstance(detector, IndicDetector):
+                detector = detector.for_fields(_normalized_fields(parsed))
+            cleaned = _walk_and_redact(parsed, counts, self.categories, detector)
             # Compare decoded fields when matching depends on field labels or
             # entity context. Serialized JSON may contain escapes and punctuation.
             contextual = not self.categories.isdisjoint(OPTIONAL_CATEGORIES)
@@ -245,23 +296,23 @@ class PIIScanner(Guardrail):
                 raw = json.loads(body[0] if body else candidate)
                 if raw != parsed:
                     raw_counts = {}
-                    _walk_and_redact(raw, raw_counts, self.categories)
+                    _walk_and_redact(raw, raw_counts, self.categories, self.name_detector)
                     undeclared = {k: n - counts.get(k, 0) for k, n in raw_counts.items()
                                   if n > counts.get(k, 0)}
             # prose outside a stripped code fence is never shipped, but it is still scanned
             outside = ctx.get("outside_text")
             if outside:
-                _, outside_counts = _redact_text(outside, self.categories)
+                _, outside_counts = _redact_text(outside, self.categories, self.name_detector)
                 for k, v in outside_counts.items():
                     counts[k] = counts.get(k, 0) + v
             if not contextual:
-                _, raw_counts = _redact_text(candidate, self.categories)
+                _, raw_counts = _redact_text(candidate, self.categories, self.name_detector)
                 undeclared = {k: n - counts.get(k, 0) for k, n in raw_counts.items()
                               if n > counts.get(k, 0)}
             transformed = json.dumps(cleaned) if counts or undeclared else None
         else:
             # fallback: raw text pe (schema ke bina standalone use)
-            cleaned_text, counts = _redact_text(candidate, self.categories)
+            cleaned_text, counts = _redact_text(candidate, self.categories, self.name_detector)
             transformed = cleaned_text if counts else None
 
         return GuardrailResult(

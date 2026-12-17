@@ -10,7 +10,8 @@ from pydantic import BaseModel, ValidationError
 from agent_output_guardrails.aggregator import AggregatedResults
 from agent_output_guardrails.base import Guardrail
 from agent_output_guardrails.checks.groundedness import GroundednessChecker
-from agent_output_guardrails.checks.pii import OPTIONAL_CATEGORIES, SECRET_CATEGORIES, PIIScanner, _redact_text
+from agent_output_guardrails.checks.personal_details import DETAIL_CATEGORIES
+from agent_output_guardrails.checks.pii import OPTIONAL_CATEGORIES, SECRET_CATEGORIES, NameDetector, PIIScanner, _redact_text
 from agent_output_guardrails.checks.schema import SchemaValidator, extract_fenced_json
 from agent_output_guardrails.checks.toxicity import ToxicityScanner
 from agent_output_guardrails.config import PolicyConfig
@@ -69,13 +70,18 @@ class GuardrailEngine:
         toxicity_scanner: ToxicityScanner | None = None,
         groundedness_checker: GroundednessChecker | None = None,
         provider: LLMProvider | None = None,
+        *,
+        name_detector: NameDetector | None = None,
+        check_workers: int = 2,
     ):
+        if type(check_workers) is not int or check_workers < 1:
+            raise ValueError("check_workers must be a positive integer")
         self.config = config or PolicyConfig()
         self.provider = provider
         self.schema_check = SchemaValidator(schema) if schema is not None else None
         if schema is None and set(self.config.enabled) == {"schema"}:
             raise ValueError("Schema-only validation requires a schema")
-        self.pii_check = PIIScanner(self.config.pii_categories)
+        self.pii_check = PIIScanner(self.config.pii_categories, name_detector=name_detector)
         self.toxicity_check = toxicity_scanner or ToxicityScanner(
             threshold=self.config.toxicity_threshold
         )
@@ -89,7 +95,7 @@ class GuardrailEngine:
         self.policy = PolicyEngine()
         # Threads are created on first submit. Keep ML concurrency bounded across requests.
         self._closed = False
-        self._workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="guardrails")
+        self._workers = ThreadPoolExecutor(max_workers=check_workers, thread_name_prefix="guardrails")
 
     def close(self) -> None:
         """Release workers after the last request."""
@@ -177,8 +183,8 @@ class GuardrailEngine:
         t = time.perf_counter()
         schema_result = schema_check.check(candidate)
         if (schema_result.metadata.get("errors")
-                and not self.pii_check.categories.isdisjoint(SECRET_CATEGORIES)):
-            # Pydantic locations and custom validator messages can echo secrets
+                and not self.pii_check.categories.isdisjoint((*SECRET_CATEGORIES, *DETAIL_CATEGORIES))):
+            # Pydantic locations and custom validator messages can echo sensitive values
             # into the decision reason and the next provider request.
             schema_result.reason = "check required fields and value types"
         timings["schema"] = time.perf_counter() - t

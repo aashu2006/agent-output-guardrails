@@ -55,7 +55,7 @@ def test_playground_validation_first(monkeypatch):
     assert "JSON shape" in result_text()
     ui.radio(key="val_mode").set_value("Free text").run()
     assert ui.session_state["val_examples"] is True
-    assert len(ui.tabs[0].expander[0].button) == 9
+    assert len(ui.tabs[0].expander[0].button) == 13
     redacted = check()
     assert "What gets checked" not in result_text()
     assert all(item.value != "python -m pip install agent-output-guardrails" for item in ui.tabs[0].code)
@@ -109,7 +109,8 @@ def test_playground_validation_first(monkeypatch):
     assert "Remove it and check again" in result_text()
     install, snippet = ui.session_state["val_result"]["python_example"]
     assert "bank_account" in snippet and ("person_name" in snippet) == NAMES
-    assert install.startswith('python -m pip install "agent-output-guardrails[ml') and ">=2.1.0" in install and "We know your address" not in snippet
+    assert 'python -m pip install ".[ml' in install and "We know your address" not in snippet
+    assert "address" in snippet and "dob" in snippet
     example = next(item for item in ui.expander if item.label == "Use in your app")
     assert example in ui.tabs[0].expander
     assert all(example not in col.expander for col in ui.tabs[0].columns)
@@ -138,6 +139,18 @@ def test_playground_validation_first(monkeypatch):
     assert "private source" not in snippet and "Refunds take 7 days." in snippet
 
     assert http_payload() == {"candidate": "Email me at alex@example.com"}
+    ui.button(key="val_ex_9").click().run()
+    assert ui.session_state["val_result"]["decision"].output == "Home address: [REDACTED_ADDRESS]."
+    ui.button(key="val_ex_10").click().run()
+    assert ui.session_state["val_result"]["decision"].output == "DOB: [REDACTED_DOB]. Order date: 2025-03-14."
+    ui.button(key="val_ex_11").click().run()
+    assert ui.session_state["val_result"]["decision"].output == (
+        "Customer ID: [REDACTED_CUSTOMER_ID]. Employee ID: [REDACTED_EMPLOYEE_ID]."
+    )
+    ui.button(key="val_ex_12").click().run()
+    assert ui.session_state["val_result"]["decision"].output == (
+        "Call [REDACTED_PHONE]. Host: [REDACTED_IP]. VPA: [REDACTED_UPI]."
+    )
     ui.button(key="val_ex_8").click().run()
     assert ui.session_state["val_result"]["decision"].output == (
         "Order 7341 is ready. Your OTP is [REDACTED_OTP]. API_KEY=[REDACTED_API_KEY]"
@@ -322,3 +335,57 @@ def test_live_prompt_controls_with_fake_client(monkeypatch):
         assert ui.text_area(key="ask_schema").value
     finally:
         st.cache_resource.clear()
+
+
+def test_same_policy_across_playground_api_and_sdk(monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    app_test = pytest.importorskip("streamlit.testing.v1")
+    from fastapi.testclient import TestClient
+    from agent_output_guardrails.api import create_app
+    from agent_output_guardrails.engine import GuardrailEngine, _reason_codes
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GUARDRAILS_WARMUP", raising=False)
+    # Capture the policy actually used by the playground, including optional PII.
+    policies = []
+    validate = GuardrailEngine.validate
+
+    def capture(engine, *args, **kwargs):
+        policies.append(engine.config)
+        return validate(engine, *args, **kwargs)
+
+    app = Path(__file__).resolve().parents[1] / "deploy/streamlit/app.py"
+    ui = app_test.AppTest.from_file(str(app), default_timeout=120).run()
+    assert not ui.exception
+
+    def check(text, source):
+        ui.text_area(key="val_response").set_value(text)
+        ui.text_area(key="val_source").set_value(source or "")
+        next(b for b in ui.button if b.label == "Check").click().run()
+        assert not ui.exception
+        return ui.session_state["val_result"]["decision"]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(GuardrailEngine, "validate", capture)
+        check("Thanks.", None)
+    policy = policies[-1]
+    assert set(policy.enabled) == {"schema", "pii", "toxicity", "groundedness"}
+    with GuardrailEngine(config=policy) as sdk, TestClient(create_app(policy)) as client:
+        for text, source, action in [
+            ("Thanks.", None, "allow"),
+            ("DOB: 2000-02-29.", None, "modify"),
+            ("Customer ID: 98765 43210.", None, "modify"),
+            ("Returns take 5 days.", "Returns take 15 days.", "block"),
+        ]:
+            ui_result = check(text, source)
+            decision = sdk.validate(text, source=source)
+            response = client.post("/v1/validate", json={"candidate": text, "source": source})
+            assert response.status_code == 200
+            data = response.json()
+            assert data["action"] == decision.action.value == ui_result.action.value == action
+            assert data["output"] == decision.output == ui_result.output
+            assert data["reason_codes"] == _reason_codes(decision) == _reason_codes(ui_result)
+            assert data["checks"] == decision.metadata["checks"] == ui_result.metadata["checks"]

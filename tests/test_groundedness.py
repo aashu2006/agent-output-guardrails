@@ -478,3 +478,35 @@ def test_context_window_keeps_adjacent_evidence():
                                   nli_classifier=lambda pairs: [0.95 if p == source else 0.1 for p, _ in pairs])
     result = scanner.check("The shuttle departs at noon.", {"source": source})
     assert result.passed and result.metadata["source_chunks_total"] == 3
+
+
+def test_unique_model_inputs_preserve_order_and_distinct_pairs():
+    from agent_output_guardrails.checks.groundedness import _unique_inputs
+
+    for values in (["a", "b", "a"], [("a", "b"), ("b", "a"), ("a", "b"), ("a", "c")]):
+        unique, indices = _unique_inputs(values)
+        assert unique == values[:2] + values[3:]
+        assert [unique[i] for i in indices] == values
+        assert _unique_inputs(unique) == (unique, None)
+
+
+@pytest.mark.slow
+def test_repeated_nli_pairs_restore_scores_and_fail_on_missing_output(monkeypatch):
+    transformers = pytest.importorskip("transformers")
+    seen = []
+    outputs = [{"label": "entailment", "score": 0.95}, {"label": "entailment", "score": 0.1}]
+
+    def fake_pipeline(*args, **kwargs):
+        def run(inputs):
+            seen.extend(inputs)
+            return outputs
+        return run
+
+    monkeypatch.setattr(transformers, "pipeline", fake_pipeline)
+    classify = GroundednessChecker()._get_nli()
+    pairs = [("a", "b"), ("b", "a"), ("a", "b")]
+    assert classify(pairs) == [0.95, 0.1, 0.95]
+    assert len(seen) == 2
+    outputs.pop()
+    with pytest.raises(ValueError, match="wrong number"):
+        classify(pairs)

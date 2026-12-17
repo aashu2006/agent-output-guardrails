@@ -7,7 +7,8 @@
 # Options: schema, pii, toxicity, groundedness
 enabled: [schema, pii]
 
-# Optional: add bank_account, person_name (local NER model), or any secret category.
+# Optional: address, dob, customer_id, employee_id, bank_account, person_name (local NER) or secrets.
+# phone covers common +country-code numbers, ip includes IPv6 and upi includes labelled VPAs.
 # Secrets: api_key, password, access_token, otp, pin, cvv, private_key, connection_string.
 pii_categories: [email, phone, aadhaar, pan, card, ip, upi, gstin, ifsc, passport, driving_licence]
 
