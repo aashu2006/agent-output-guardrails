@@ -33,7 +33,7 @@ Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic 
 
 ## Personal data
 
-[PIIScanner](../src/agent_output_guardrails/checks/pii.py) checks enabled categories. Overlapping [secret matches](../src/agent_output_guardrails/checks/secret_patterns.py) are merged first. They take priority over other identifiers. Earlier rows then win overlaps.
+[PIIScanner](../src/agent_output_guardrails/checks/pii.py) checks enabled categories. Overlapping [secret matches](../src/agent_output_guardrails/checks/secret_patterns.py) are merged first. They take priority over other identifiers. Labelled bank and personal details precede contact matches. International numbers, IPv6 and labelled VPAs precede legacy patterns to avoid partial matches. Person names run last.
 
 | Category | What matches | Replacement |
 |---|---|---|
@@ -46,20 +46,24 @@ Use [build_model](../src/agent_output_guardrails/schema_builder.py) for dynamic 
 | PIN (optional, `pin`) | 4–6 labelled digits | `[REDACTED_PIN]` |
 | Card security code (optional, `cvv`) | 3–4 digits labelled CVV, CVC, CVV2 or CVC2 | `[REDACTED_CVV]` |
 | Bank account (optional, `bank_account`) | Labelled 9–18 digits, optionally separated by spaces or hyphens. Includes JSON fields like `bank_account` and `account_number`. | `[REDACTED_BANK_ACCOUNT]` |
-| UPI | Selected payment handles such as `@upi` and `@ybl` | `[REDACTED_UPI]` |
+| Birth date (optional, `dob`) | A birth label or field and a valid calendar date with a four-digit year | `[REDACTED_DOB]` |
+| Address (optional, `address`) | A labelled building number with a unit, street or locality marker and an optional city/postcode line | `[REDACTED_ADDRESS]` |
+| Customer ID (optional, `customer_id`) | Labelled customer, cust or client ID or number | `[REDACTED_CUSTOMER_ID]` |
+| Employee ID (optional, `employee_id`) | Labelled employee, emp or staff ID or number | `[REDACTED_EMPLOYEE_ID]` |
+| UPI | Selected handles such as `@upi`, `@ybl` or `@kotak` and labelled VPAs with a single handle | `[REDACTED_UPI]` |
 | GSTIN | Common 15-character PAN-based form | `[REDACTED_GSTIN]` |
 | IFSC | Four letters, zero and six alphanumeric characters | `[REDACTED_IFSC]` |
 | Driving licence | State, office, year and seven digits | `[REDACTED_DL]` |
 | Passport | Letter and seven digits alone or after a passport label | `[REDACTED_PASSPORT]` |
 | Card | 13–19 digits passing Luhn | `[REDACTED_CARD]` |
 | Aadhaar | Three groups of four digits | `[REDACTED_ID]` |
-| Phone | Ten digits, including common Indian prefixes and separators | `[REDACTED_PHONE]` |
+| Phone | Ten digits with common Indian prefixes and separators, or a + prefix with 8–15 digits in supported groups | `[REDACTED_PHONE]` |
 | Email | Standard and disguised forms like “a at b dot com” | `[REDACTED_EMAIL]` |
 | PAN | Five letters, four digits and a letter. Mixed case needs a holder code or nearby keyword. | `[REDACTED_ID]` |
-| IP | Four dotted numeric groups | `[REDACTED_IP]` |
-| Person (optional, `person_name`) | English model PERSON spans | `[PERSON_NAME]` |
+| IP | Four dotted numeric groups or a parsed IPv6 literal. Brackets, ports and interface suffixes stay visible. | `[REDACTED_IP]` |
+| Person (optional, `person_name`) | English model PERSON spans, including a contextual second pass for selected mixed-language phrases | `[PERSON_NAME]` |
 
-[Enable optional categories](README.md#personal-data). The scanner has no dedicated rules for addresses, dates of birth, employee or customer IDs or IPv6. International phone formats and UPI handles have limited coverage. A 12-digit order ID can match Aadhaar.
+[Enable optional categories](README.md#personal-data). ID values support ASCII letters, digits, hyphens and underscores. They must include a digit and start and end with a letter or digit. International phone formats and UPI handles have limited coverage. A 12-digit order ID can match Aadhaar.
 
 These patterns flag possible identifiers. They do not verify registration or cover every format. See the [RBI IFSC description](https://www.rbi.org.in/CommonPerson/english/scripts/FAQs.aspx?Id=274) and [GSTIN structure](https://cga.gov.in/DownloadPDF.aspx?filenameid=1908#page=189).
 

@@ -8,7 +8,7 @@ In the [playground](https://agent-output-guardrails.streamlit.app/?embed=true), 
 
 ## Personal data
 
-The [category table](LLD.md#personal-data) lists the 11 defaults and 10 opt-ins. The opt-ins require SDK 2.1.0 or later. For [secrets](#secrets) alone, skip the name model. For names, install the SDK and model once.
+The [category table](LLD.md#personal-data) lists the 11 defaults and 14 opt-ins. SDK 2.1.0 includes names, bank accounts and eight secret categories. [Addresses, birth dates and staff or customer IDs](#labelled-personal-data) require the local checkout. For [secrets](#secrets) alone, skip the name model. For names, install the SDK and model once.
 
 ```bash
 python -m pip install "agent-output-guardrails[ner]>=2.1.0"
@@ -32,6 +32,35 @@ with GuardrailEngine(config=config) as engine:
 - The [English spaCy model](https://huggingface.co/spacy/en_core_web_sm) runs locally. The first scan loads it. Scans share a model and run one at a time. If enabled and unavailable, the checker errors and the engine blocks. Test your own languages and inputs before relying on it. [Synthetic results](RESULTS.md#name-detection) show misses and false positives.
 - Bank checks require labels like `bank account`, `account number`, `acct` or `a/c`. A generic account number can also identify a non-bank account. Bare digits can still trigger existing phone, card or Aadhaar rules. Use strings for account fields in JSON. An incompatible schema blocks redacted output.
 - For the local playground, install the checkout with `.[ml,llm,ner]` and Streamlit, install the model as above, then run `python -m streamlit run deploy/streamlit/app.py`. The playground shows which optional categories are active.
+
+### Expanded coverage in the local checkout
+
+- The same `phone`, `ip` and `upi` switches now cover common international numbers starting with `+`, IPv6 literals and additional payment handles. A VPA label allows unfamiliar handles such as `VPA: demo@newbank`. Test existing policies against [the changed matches](../CHANGELOG.md#unreleased) before upgrading.
+- For the new name checks, install `python -m pip install -e ".[ner]"` from the checkout and install the English model as above. A second NER pass checks short phrases like `Ravi Kumar ka refund pending hai.` The extra includes AnyAscii for local transliteration of selected Indian scripts. Without it, the transliteration step is skipped. [See the measured limits](RESULTS.md#name-detection).
+
+### Labelled personal data
+
+Unreleased. Run `python -m pip install -e .` from the repository root. These four checks run locally with no extra dependencies. Enable each independently.
+
+```python
+from agent_output_guardrails import GuardrailEngine, PolicyConfig
+
+config = PolicyConfig(pii_categories=[
+    *PolicyConfig().pii_categories, "address", "dob", "customer_id", "employee_id"
+])
+with GuardrailEngine(config=config) as engine:
+    print(engine.validate("Home address: Flat 4B, Sample Heights, Pune 411001.").output)
+    # Home address: [REDACTED_ADDRESS].
+    print(engine.validate("DOB: 29 February 2000. Order date: 2025-03-14.").output)
+    # DOB: [REDACTED_DOB]. Order date: 2025-03-14.
+    print(engine.validate("Customer ID: CUST-4402. Employee ID: EMP-1702.").output)
+    # Customer ID: [REDACTED_CUSTOMER_ID]. Employee ID: [REDACTED_EMPLOYEE_ID].
+```
+
+- **Address** looks for context like `home address`, `lives at` or a JSON field such as `street_address`. Use a numbered street or unit. One following city line with a five- or six-digit postal code can match too. Bare cities, unlabelled streets and other multiline layouts can slip through. A labelled business address can also match. Separate neighbouring fields with a semicolon or newline.
+- **Birth date** looks for context like `DOB`, `born on` or `date_of_birth`. It checks calendar dates through today, including ISO dates, day-first and US numeric dates, and English month names. It skips standalone dates and two-digit years.
+- **Customer and employee IDs** require a label or field such as `clientId`, `customer_id`, `emp_id` or `staff number`. IDs need 3–64 characters including a digit. Bare order numbers are outside these rules. A long numeric ID can still trigger another enabled check.
+- Use string fields that accept the replacement tokens. A strict date schema can block the redacted reply. These policies omit the previous reply from retries and use generic schema validation feedback.
 
 ## Secrets
 

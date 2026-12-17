@@ -12,7 +12,8 @@ class PolicyConfig(BaseModel):
     )
     pii_categories: list[Literal[
         "email", "phone", "aadhaar", "pan", "card", "ip",
-        "upi", "gstin", "ifsc", "passport", "driving_licence", "person_name", "bank_account",
+        "upi", "gstin", "ifsc", "passport", "driving_licence", "person_name", "bank_account", "address", "dob",
+        "customer_id", "employee_id",
         "api_key", "password", "access_token", "otp", "pin", "cvv", "private_key", "connection_string",
     ]] = Field(
         default=["email", "phone", "aadhaar", "pan", "card", "ip",

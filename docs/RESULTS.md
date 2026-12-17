@@ -2,6 +2,21 @@
 
 On 15 December 2026, all [68 red-team tests](../tests/redteam/README.md) passed. The engine got **53 of 54** new held-out answers right. These are synthetic examples. Production error rates are still unknown.
 
+## Phase 1 checks (unreleased)
+
+Core tests passed 542 with 66 optional skips. With cached ML weights, 594 passed and 14 name-model tests skipped. With the name model and AnyAscii, all 608 passed. No expected failures. The offline playground ran 13 validation examples, six scripted conversations and two retry demos.
+
+17 December 2026, Apple M5, 10 cores, 24 GB, macOS 27.2.1, Python 3.14.7. One caller per run. The PII-only comparison cycled through six synthetic replies covering addresses, birth dates, customer and employee IDs, mixed contact details, international formats and a clean order update. Each PII-only run excluded 20 warm-up calls.
+
+| Checks | Warm requests | p95 |
+|---|---:|---:|
+| Default PII only | 1,000 | 0.073 ms |
+| Default PII plus `address`, `dob`, `customer_id`, `employee_id` | 1,000 | 0.165 ms |
+| Schema and default PII | 100 | 0.400 ms |
+| Schema, default PII, toxicity and groundedness | 100 | 78.286 ms |
+
+The last two rows use the [standard benchmark](README.md#run-the-checks) with the optional categories off. The full-model run missed the 50 ms target. Parallel checks took 78.060 ms at p95. Earlier development runs varied widely (306.938 and 367.870 ms). Profile this workload before attributing the difference to any change.
+
 ## 2.1.0 release checks
 
 The core run passed 451 tests and skipped 51 optional tests. With cached ML models, 501 passed and the English name test skipped. Adding the local name model brought the total to 502 passed with no skips. No run had failures or expected failures.
@@ -22,6 +37,20 @@ Run `python -m benchmarks.secret_cases` from the checkout. With all eight secret
 The [standard runs](README.md#run-the-checks) excluded secret detection. Both four-check runs exceeded the 50 ms target. The earlier run overlapped with other local tests and measured 73.64 ms p95.
 
 ## Name detection
+
+17 December 2026, unreleased checkout, spaCy 3.8.21, `en_core_web_sm` 3.8.0, AnyAscii 0.3.3. The [expanded probe](../benchmarks/name_bench.py) checks exact offsets in 44 synthetic replies. Run `python -m benchmarks.name_bench` with the local `ner` extra and model. These examples guided development, so the results do not estimate production accuracy.
+
+| Input | Previous exact | Current exact | Current extra spans |
+|---|---:|---:|---:|
+| Indian names in English sentences | 8/10 | 9/10 | 0 |
+| Hinglish | 3/5 | 4/5 | 0 |
+| Devanagari | 0/5 | 3/5 | 0 |
+| Other labelled regional scripts | Unmeasured | 6/7 | 0 |
+| Controls without names | 0/10 flagged | 0/17 flagged | 0 |
+
+The model missed the single given name in English and Hinglish, two Devanagari examples and the Bengali example. The second pass requires two to four words and a contact or language cue. Transliteration can change spelling. The underlying classifier still uses English.
+
+### Previous name probe
 
 On 16 December 2026, [30 synthetic replies](../benchmarks/name_bench.py) tested spaCy 3.8.21 with `en_core_web_sm` 3.8.0. Run `python -m benchmarks.name_bench` after [setup](README.md#personal-data). These are small regression probes, including the two motivating examples. They cannot estimate production accuracy.
 

@@ -55,7 +55,7 @@ def test_playground_validation_first(monkeypatch):
     assert "JSON shape" in result_text()
     ui.radio(key="val_mode").set_value("Free text").run()
     assert ui.session_state["val_examples"] is True
-    assert len(ui.tabs[0].expander[0].button) == 9
+    assert len(ui.tabs[0].expander[0].button) == 13
     redacted = check()
     assert "What gets checked" not in result_text()
     assert all(item.value != "python -m pip install agent-output-guardrails" for item in ui.tabs[0].code)
@@ -109,7 +109,8 @@ def test_playground_validation_first(monkeypatch):
     assert "Remove it and check again" in result_text()
     install, snippet = ui.session_state["val_result"]["python_example"]
     assert "bank_account" in snippet and ("person_name" in snippet) == NAMES
-    assert install.startswith('python -m pip install "agent-output-guardrails[ml') and ">=2.1.0" in install and "We know your address" not in snippet
+    assert 'python -m pip install ".[ml' in install and "We know your address" not in snippet
+    assert "address" in snippet and "dob" in snippet
     example = next(item for item in ui.expander if item.label == "Use in your app")
     assert example in ui.tabs[0].expander
     assert all(example not in col.expander for col in ui.tabs[0].columns)
@@ -138,6 +139,18 @@ def test_playground_validation_first(monkeypatch):
     assert "private source" not in snippet and "Refunds take 7 days." in snippet
 
     assert http_payload() == {"candidate": "Email me at alex@example.com"}
+    ui.button(key="val_ex_9").click().run()
+    assert ui.session_state["val_result"]["decision"].output == "Home address: [REDACTED_ADDRESS]."
+    ui.button(key="val_ex_10").click().run()
+    assert ui.session_state["val_result"]["decision"].output == "DOB: [REDACTED_DOB]. Order date: 2025-03-14."
+    ui.button(key="val_ex_11").click().run()
+    assert ui.session_state["val_result"]["decision"].output == (
+        "Customer ID: [REDACTED_CUSTOMER_ID]. Employee ID: [REDACTED_EMPLOYEE_ID]."
+    )
+    ui.button(key="val_ex_12").click().run()
+    assert ui.session_state["val_result"]["decision"].output == (
+        "Call [REDACTED_PHONE]. Host: [REDACTED_IP]. VPA: [REDACTED_UPI]."
+    )
     ui.button(key="val_ex_8").click().run()
     assert ui.session_state["val_result"]["decision"].output == (
         "Order 7341 is ready. Your OTP is [REDACTED_OTP]. API_KEY=[REDACTED_API_KEY]"

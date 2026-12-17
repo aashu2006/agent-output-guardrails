@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 from agent_output_guardrails.aggregator import AggregatedResults
 from agent_output_guardrails.base import Guardrail
 from agent_output_guardrails.checks.groundedness import GroundednessChecker
+from agent_output_guardrails.checks.personal_details import DETAIL_CATEGORIES
 from agent_output_guardrails.checks.pii import OPTIONAL_CATEGORIES, SECRET_CATEGORIES, PIIScanner, _redact_text
 from agent_output_guardrails.checks.schema import SchemaValidator, extract_fenced_json
 from agent_output_guardrails.checks.toxicity import ToxicityScanner
@@ -177,8 +178,8 @@ class GuardrailEngine:
         t = time.perf_counter()
         schema_result = schema_check.check(candidate)
         if (schema_result.metadata.get("errors")
-                and not self.pii_check.categories.isdisjoint(SECRET_CATEGORIES)):
-            # Pydantic locations and custom validator messages can echo secrets
+                and not self.pii_check.categories.isdisjoint((*SECRET_CATEGORIES, *DETAIL_CATEGORIES))):
+            # Pydantic locations and custom validator messages can echo sensitive values
             # into the decision reason and the next provider request.
             schema_result.reason = "check required fields and value types"
         timings["schema"] = time.perf_counter() - t

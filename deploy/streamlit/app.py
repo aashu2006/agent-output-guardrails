@@ -41,6 +41,7 @@ from pydantic import BaseModel  # noqa: E402
 from agent_output_guardrails import (  # noqa: E402
     Action, Decision, FakeProvider, GeminiProvider, GuardrailEngine, LLMProvider, PolicyConfig,
 )
+from agent_output_guardrails.checks import pii  # noqa: E402
 import playground_feedback as feedback  # noqa: E402
 from python_example import CORE_INSTALL, python_example  # noqa: E402
 from agent_output_guardrails.providers import DEFAULT_GEMINI_MODELS  # noqa: E402
@@ -83,6 +84,8 @@ ACME_SOURCE = (
     "for small businesses and has about 120 employees. "
     "The total invoice balance of $4,999 is due by December 31, 2026."
 )
+DETAILS = ("address", "dob", "customer_id", "employee_id")
+DETAILS_AVAILABLE = set(DETAILS).issubset(getattr(pii, "OPTIONAL_CATEGORIES", ()))
 VAL_EXAMPLES = [
     ("Plain answer",
      "Paris is the capital of France. It is known for the Eiffel Tower and the Louvre museum.", "",
@@ -103,6 +106,14 @@ VAL_EXAMPLES = [
     ("Bank account", "Bank account number: 12345678901.", "", FREE_TEXT),
     ("Secrets", "Order 7341 is ready. Your OTP is 123456. API_KEY=synthetic_example", "", FREE_TEXT),
 ]
+
+if DETAILS_AVAILABLE:
+    VAL_EXAMPLES.extend([
+        ("Home address", "Home address: Flat 4B, Sample Heights, Pune 411001.", "", FREE_TEXT),
+        ("Date of birth", "DOB: 29 February 2000. Order date: 2025-03-14.", "", FREE_TEXT),
+        ("Customer and employee IDs", "Customer ID: CUST-4402. Employee ID: EMP-1702.", "", FREE_TEXT),
+        ("International contact", "Call +44 20 7946 0958. Host: 2001:db8::1. VPA: demo@newbank.", "", FREE_TEXT),
+    ])
 
 # ---- Ask-a-model presets: (label, prompt, source, send source in first prompt, mode, schema) --
 ASK_EXAMPLES = [
@@ -187,6 +198,10 @@ PII_NAMES = {
     "pin": ("PIN", "PINs"),
     "cvv": ("card security code", "card security codes"),
     "person_name": ("name", "names"),
+    "address": ("address", "addresses"),
+    "customer_id": ("customer ID", "customer IDs"),
+    "employee_id": ("employee ID", "employee IDs"),
+    "dob": ("date of birth", "dates of birth"),
     "bank_account": ("bank account number", "bank account numbers"),
     "upi": ("UPI ID", "UPI IDs"),
     "gstin": ("GSTIN", "GSTINs"),
@@ -533,11 +548,11 @@ def _make_config(enabled: list[str]) -> PolicyConfig:
     # Source context is optional in this demo, so groundedness is skipped (not failed)
     # when it is empty. The library default is to fail closed.
     # Keep older installs usable while the hosted app refreshes dependencies.
-    from agent_output_guardrails.checks import pii
-
     categories = PolicyConfig().pii_categories
     if hasattr(pii, "OPTIONAL_CATEGORIES"):
         categories.append("bank_account")
+        if DETAILS_AVAILABLE:
+            categories.extend(DETAILS)
         categories.extend(getattr(pii, "SECRET_CATEGORIES", ()))
         if find_spec("en_core_web_sm") is not None:
             categories.append("person_name")
@@ -1299,7 +1314,7 @@ def integration_panel(res: dict) -> None:
                 note("Use Python 3.10+. Keep the server on localhost because it has no authentication.")
                 st.code(API_SETUP, language="bash", wrap_lines=True)
                 note("By default, the API checks personal data and any schema you send. "
-                     "Names, bank accounts, secrets, toxicity and source checks are off.")
+                     "Optional PII categories, toxicity and source checks are off.")
                 if tab is api:
                     st.code(f"POST {API_ENDPOINT}", language=None)
                     note("Send this sample as application/json.")
@@ -1471,6 +1486,10 @@ PII_COVERAGE = (
     ("Names use an English model. " if "person_name" in ENGINE.config.pii_categories else "Names off. ")
     + ("Includes labelled bank accounts and secrets." if "password" in ENGINE.config.pii_categories
        else "Bank and secret checks off.")
+    + (" Checks labelled addresses, birth dates, customer and employee IDs."
+       if DETAILS_AVAILABLE else " Address, birth date and staff/customer ID checks off.")
+    + (" Indian-script transliteration is off." if DETAILS_AVAILABLE
+       and "person_name" in ENGINE.config.pii_categories and find_spec("anyascii") is None else "")
 )
 _client, _client_note = load_gemini_client()
 _warm["ready"] = True

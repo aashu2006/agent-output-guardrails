@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add optional `address`, `dob`, `customer_id` and `employee_id` checks for labelled replies and JSON fields. See [examples and limits](docs/README.md#labelled-personal-data).
+- The 11 default categories and base dependencies stay the same. Existing `phone`, `ip` and `upi` policies can now mask more values, including +44 numbers, IPv6 and labelled VPAs. Review any tests that rely on these values passing through.
+- The optional `ner` extra adds AnyAscii for local transliteration. The English model checks selected contact phrases in a second pass. [Name coverage remains partial](docs/RESULTS.md#name-detection).
+
 ## 2.1.0
 
 - [Optional PII checks](docs/README.md#personal-data) add local English name recognition, labelled bank account numbers and [eight types of secrets](docs/README.md#secrets). Existing SDK policies and dependencies stay unchanged.

@@ -4,6 +4,9 @@ from functools import lru_cache
 from threading import Lock
 
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks.contact_patterns import contact_spans, upi_field
+from agent_output_guardrails.checks.name_context import person_offsets
+from agent_output_guardrails.checks.personal_details import DETAIL_CATEGORIES, detail_field, detail_spans
 from agent_output_guardrails.checks.schema import extract_fenced_json
 from agent_output_guardrails.checks.secret_patterns import SECRET_CATEGORIES, secret_field, secret_spans
 from agent_output_guardrails.results import GuardrailResult
@@ -17,7 +20,7 @@ PATTERNS = {
     # Match the entire identifier before phone, PAN or card patterns see a substring.
     "upi": re.compile(
         r"(?<![\w.+-])[\w.-]{2,64}@(?:upi|ybl|ibl|axl|paytm|oksbi|okhdfcbank|okicici|"
-        r"okaxis|ptaxis|pthdfc|ptsbi|ptyes|apl|ikwik|fam|freecharge|sbi|axisbank|icici)"
+        r"okaxis|okbizaxis|yesbank|yesbankltd|kotak|hdfcbank|indus|aubank|barodampay|pnb|ptaxis|pthdfc|ptsbi|ptyes|apl|ikwik|fam|freecharge|sbi|axisbank|icici)"
         r"(?![\w-]|\.\w)", re.I
     ),
     "gstin": re.compile(r"\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b", re.I),
@@ -77,7 +80,7 @@ _ACCOUNT = re.compile(
     re.I,
 )
 _ACCOUNT_KEY = re.compile(_ACCOUNT_LABEL, re.I)
-OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name", *SECRET_CATEGORIES})
+OPTIONAL_CATEGORIES = frozenset({"bank_account", "person_name", *SECRET_CATEGORIES, *DETAIL_CATEGORIES})
 _MODEL_LOCK = Lock()
 
 
@@ -94,12 +97,11 @@ def _person_spans(text: str) -> list[tuple[int, int, str]]:
     with _MODEL_LOCK:
         model = _name_model()
         with model.memory_zone():
-            return [(e.start_char, e.end_char, "person_name")
-                    for e in model(text).ents if e.label_ == "PERSON"]
+            return [(start, end, "person_name") for start, end in person_offsets(text, model)]
 
 
 REPLACEMENTS = {
-    **{name: f"[REDACTED_{name.upper()}]" for name in SECRET_CATEGORIES},
+    **{name: f"[REDACTED_{name.upper()}]" for name in (*SECRET_CATEGORIES, *DETAIL_CATEGORIES)},
     "person_name": "[PERSON_NAME]",
     "bank_account": "[REDACTED_BANK_ACCOUNT]",
     "upi": "[REDACTED_UPI]",
@@ -148,6 +150,9 @@ def _redact_text(text: str, categories: frozenset[str] | None = None) -> tuple[s
         spans.extend(secret_spans(norm, categories))
     if categories and "bank_account" in categories:
         spans.extend((*m.span("number"), "bank_account") for m in _ACCOUNT.finditer(norm))
+    if categories and not categories.isdisjoint(DETAIL_CATEGORIES):
+        spans.extend(detail_spans(norm, categories))
+    spans.extend(contact_spans(norm, categories))
     for category, pattern in PATTERNS.items():
         if categories is not None and category not in categories:
             continue
@@ -203,16 +208,21 @@ def _walk_and_redact(obj, counts, categories):
             if clean_k in cleaned:
                 raise ValueError("PII redaction would merge JSON keys")
             category = None
-            if (isinstance(k, str) and isinstance(v, (int, str)) and not isinstance(v, bool)
-                    and not categories.isdisjoint(SECRET_CATEGORIES)):
-                category = secret_field(_normalize(k)[0].strip(), _normalize(str(v))[0].strip(), categories)
+            if isinstance(k, str) and isinstance(v, (str, int)) and not isinstance(v, bool):
+                key = _normalize(k)[0].strip()
+                value = _normalize(str(v))[0].strip()
+                if not categories.isdisjoint(SECRET_CATEGORIES):
+                    category = secret_field(key, value, categories)
+                if not category and "bank_account" in categories and _ACCOUNT_KEY.fullmatch(key):
+                    if _ACCOUNT_DIGITS.fullmatch(value):
+                        category = "bank_account"
+                if not category and not categories.isdisjoint(DETAIL_CATEGORIES):
+                    category = detail_field(key, value, categories)
+                if not category and "upi" in categories and "@" in value and upi_field(key, value):
+                    category = "upi"
             if category:
                 cleaned[clean_k] = REPLACEMENTS[category]
                 counts[category] = counts.get(category, 0) + 1
-            elif ("bank_account" in categories and isinstance(k, str) and _ACCOUNT_KEY.fullmatch(_normalize(k)[0].strip())
-                    and isinstance(v, (str, int)) and _ACCOUNT_DIGITS.fullmatch(_normalize(str(v))[0].strip())):
-                cleaned[clean_k] = REPLACEMENTS["bank_account"]
-                counts["bank_account"] = counts.get("bank_account", 0) + 1
             else:
                 cleaned[clean_k] = _walk_and_redact(v, counts, categories)
         return cleaned
