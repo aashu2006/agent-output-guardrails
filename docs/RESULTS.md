@@ -439,3 +439,15 @@ The [longer test](BENCHMARKS.md#cpu-name-experiments) used FP32, six CPU threads
 | In-process FastAPI | 142.11 ms | 158.99 ms | 177.40 ms |
 
 The optimized configuration matched serial CPU predictions and decisions on all 240 original examples. Three of six trials met 150 ms. The CPU target remains open. The earlier CPU baseline measured 512.74 ms. These timings exclude model load, generation, network and Streamlit.
+
+## Platform comparison
+
+[GitHub Actions run 50059198097](https://github.com/aashu2006/agent-output-guardrails/actions/runs/50059198097) used Python 3.12, PyTorch 2.8.0 and Transformers 4.51.3. Each hosted runner used a single CPU thread for warmed FP32 name inference with the context filter. All three produced the same counts on all three sets as the local run above.
+
+| Runner | Original 240 p95 | New 560 p95 | Holdout 140 p95 | Peak process memory |
+|---|---:|---:|---:|---:|
+| Ubuntu | 163.66 ms | 170.47 ms | 172.63 ms | 2,384 MiB |
+| macOS | 231.67 ms | 265.19 ms | 215.93 ms | 1,755 MiB |
+| Windows | 322.86 ms | 312.88 ms | 312.15 ms | 1,693 MiB |
+
+Allow space for the 2.24 GB weights plus the runtime. The largest observed resident footprint for names alone was about 2.33 GiB. Budget additional memory for other models and concurrent work. Runner hardware and system load vary. These single-caller timings do not isolate the effect of the OS or establish a four-caller latency guarantee. [Reproduce the probe](BENCHMARKS.md#platform-probe).
