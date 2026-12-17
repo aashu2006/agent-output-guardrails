@@ -19,6 +19,44 @@ class Decision(BaseModel):
     timings: dict[str, float] = {}
     metadata: dict = Field(default_factory=dict)
 
+    @property
+    def reason_codes(self) -> list[str]:
+        """Machine-readable outcomes shared with the API and decision logger."""
+        return _reason_codes(self)
+
+
+_FAIL_CODES = {"schema": "schema_invalid", "toxicity": "toxic", "groundedness": "ungrounded"}
+
+
+def _reason_codes(decision: Decision) -> list[str]:
+    """Stable machine codes for a decision (no free text, so nothing raw can leak)."""
+    codes: list[str] = []
+    checks = decision.metadata.get("checks", {})
+    for name, summary in checks.items():
+        counts = summary.get("counts", {})
+        if summary.get("status") == "skipped":
+            codes.append("groundedness_skipped_no_source")
+        elif counts.get("unverified"):
+            codes.append("groundedness_unverified")
+        elif summary.get("error"):
+            codes.append(f"{name}_error")
+        elif not summary.get("passed"):
+            if name == "groundedness" and counts.get("missing_source"):
+                codes.append("missing_source")
+            else:
+                codes.append(_FAIL_CODES.get(name, f"{name}_failed"))
+    if decision.metadata.get("empty_response"):
+        codes.append("empty_response")
+    if decision.action == Action.MODIFY:
+        codes.append("pii_redacted")
+    if decision.metadata.get("provider_error") or decision.reason.startswith("internal error in provider:"):
+        codes.append("provider_error")
+    if decision.action == Action.BLOCK:
+        if decision.metadata.get("redaction_invalid"):
+            codes.append("redaction_invalid")
+        return codes or ["blocked"]
+    return codes or ["all_passed"]
+
 
 _SAFE_METRICS = frozenset({
     "score", "threshold", "t_low", "implied_threat", "fence_stripped", "prose_outside_fence",

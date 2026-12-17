@@ -206,3 +206,15 @@ def test_engine_factory_uses_app_policy_and_closes():
         assert result.json()["output"] == "[PERSON_NAME] called."
     with pytest.raises(RuntimeError, match="closed"):
         app.state.engine.validate("Demo called.")
+
+
+def test_server_only_custom_patterns_and_redaction_failure():
+    with TestClient(create_app(PolicyConfig(custom_patterns=[r"CASE-\d+", r"\b81234\b"]))) as c:
+        response = c.post("/v1/validate", json={"candidate": "Ticket CASE-42"})
+        assert response.json()["output"] == "Ticket [REDACTED_CUSTOM]"
+        assert "CASE-42" not in response.text
+        blocked = c.post("/v1/validate", json={"candidate": '{"code":81234}', "schema": {"code": "int"}})
+        assert blocked.json()["reason_codes"] == ["redaction_invalid"]
+        assert blocked.json()["output"] is None and "81234" not in blocked.text
+        rejected = c.post("/v1/validate", json={"candidate": "CASE-42", "custom_patterns": ["CASE"]})
+        assert rejected.status_code == 422 and "CASE" not in rejected.text

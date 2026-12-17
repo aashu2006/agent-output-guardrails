@@ -12,6 +12,9 @@ enabled: [schema, pii]
 # Secrets: api_key, password, access_token, otp, pin, cvv, private_key, connection_string.
 pii_categories: [email, phone, aadhaar, pan, card, ip, upi, gstin, ifsc, passport, driving_licence]
 
+# Optional trusted regexes for additional identifiers. Requires the patterns extra.
+custom_patterns: []
+
 # Block at this toxicity score. The implied threat rule also blocks independently.
 toxicity_threshold: 0.8
 

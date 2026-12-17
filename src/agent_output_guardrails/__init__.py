@@ -9,6 +9,7 @@ from agent_output_guardrails.base import Guardrail
 from agent_output_guardrails.results import GuardrailResult
 from agent_output_guardrails.policy import Action, Decision, PolicyEngine
 from agent_output_guardrails.config import PolicyConfig
+from agent_output_guardrails.batch import ValidationItem
 from agent_output_guardrails.engine import GuardrailEngine
 from agent_output_guardrails.providers import LLMProvider, FakeProvider, GeminiProvider, ProviderError
 from agent_output_guardrails.reask import ReaskEngine
@@ -26,6 +27,7 @@ __all__ = [
     "PolicyEngine",
     "PolicyConfig",
     "GuardrailEngine",
+    "ValidationItem",
     "LLMProvider",
     "FakeProvider",
     "GeminiProvider",

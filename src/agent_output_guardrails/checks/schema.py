@@ -103,16 +103,17 @@ class SchemaValidator(Guardrail):
         try:
             validated = self.schema.model_validate(data)
         except ValidationError as e:
-            # only loc/msg/type: e.errors() also carries the raw rejected "input"
-            # (PII leak) and "ctx" (may hold non-JSON-serializable objects)
-            safe_errors = [
-                {
-                    "loc": [str(l) for l in err["loc"]],
-                    "msg": err["msg"],
-                    "type": err["type"],
-                }
-                for err in e.errors()
-            ]
+            # Dynamic dictionary keys and validator messages can contain submitted values.
+            safe_errors = []
+            for error in e.errors(include_context=False, include_input=False, include_url=False):
+                location = error["loc"]
+                field = location[0] if location else None
+                missing = error["type"] == "missing"
+                safe_errors.append({
+                    "loc": [field] if field in self.schema.model_fields else [],
+                    "msg": "Field required" if missing else "Invalid value",
+                    "type": "missing" if missing else "value_error",
+                })
             reasons = [
                 f"{'.'.join(err['loc']) or 'root'}: {err['msg']}" for err in safe_errors
             ]

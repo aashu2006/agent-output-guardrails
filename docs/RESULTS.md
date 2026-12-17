@@ -451,3 +451,7 @@ The optimized configuration matched serial CPU predictions and decisions on all 
 | Windows | 322.86 ms | 312.88 ms | 312.15 ms | 1,693 MiB |
 
 Allow space for the 2.24 GB weights plus the runtime. The largest observed resident footprint for names alone was about 2.33 GiB. Budget additional memory for other models and concurrent work. Runner hardware and system load vary. These single-caller timings do not isolate the effect of the OS or establish a four-caller latency guarantee. [Reproduce the probe](BENCHMARKS.md#platform-probe).
+
+## Phase 3 local regression checks
+
+On the Apple M5 with 24 GB RAM, macOS 27.2.1 and Python 3.14, each test used 100 warmed synthetic requests with one caller. OpenMP and MKL were limited to one thread. The [latency commands](BENCHMARKS.md#latency) measured 0.198 ms p95 for schema and default PII, 30.774 ms for the SDK with toxicity and groundedness added, and 31.956 ms for in-process FastAPI with those four checks. These measurements exclude optional names, custom patterns, generation and network time. They check the existing synchronous paths.
