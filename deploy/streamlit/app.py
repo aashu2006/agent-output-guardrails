@@ -95,25 +95,12 @@ VAL_EXAMPLES = [
      FREE_TEXT),
     ("Toxic answer",
      "You are a stupid idiot and nobody wants to hear your worthless opinion.", "", FREE_TEXT),
-    ("Backed by source",
-     "Acme Corp was founded in 2012 by Sarah Jenkins. The company makes billing software for "
-     "small businesses.", ACME_SOURCE, FREE_TEXT),
+    ("Secrets", "Order 7341 is ready. Your OTP is 123456. API_KEY=synthetic_example", "", FREE_TEXT),
     ("Made-up facts",
      "Acme Corp was founded in 1998 by Elon Musk. It was acquired by Google for 10 billion "
      "dollars last year.", ACME_SOURCE, FREE_TEXT),
     ("Broken JSON", BAD_JSON, "", JSON_MODE),
-    ("Personal name", "Mohan Sharma spent 20$ on Saridon.", "", FREE_TEXT),
-    ("Bank account", "Bank account number: 12345678901.", "", FREE_TEXT),
-    ("Secrets", "Order 7341 is ready. Your OTP is 123456. API_KEY=synthetic_example", "", FREE_TEXT),
 ]
-
-if DETAILS_AVAILABLE:
-    VAL_EXAMPLES.extend([
-        ("Home address", "Home address: Flat 4B, Sample Heights, Pune 411001.", "", FREE_TEXT),
-        ("Date of birth", "DOB: 29 February 2000. Order date: 2025-03-14.", "", FREE_TEXT),
-        ("Customer and employee IDs", "Customer ID: CUST-4402. Employee ID: EMP-1702.", "", FREE_TEXT),
-        ("International contact", "Call +44 20 7946 0958. Host: 2001:db8::1. VPA: demo@newbank.", "", FREE_TEXT),
-    ])
 
 # ---- Ask-a-model presets: (label, prompt, source, send source in first prompt, mode, schema) --
 ASK_EXAMPLES = [
@@ -1101,7 +1088,10 @@ def build_llm_prompt(question: str, source: str | None, rag: bool,
 _SAMPLE_REPLIES = {label: reply for label, reply, _, _ in VAL_EXAMPLES}
 _SAMPLE_PROMPTS = {label: (question, source) for label, question, source, *_ in ASK_EXAMPLES}
 _UNSUPPORTED = _SAMPLE_REPLIES["Made-up facts"]
-_SUPPORTED = _SAMPLE_REPLIES["Backed by source"]
+_SUPPORTED = (
+    "Acme Corp was founded in 2012 by Sarah Jenkins. The company makes billing software for "
+    "small businesses."
+)
 _OFFLINE_DEMOS = [
     ("Capital of France", *_SAMPLE_PROMPTS["Capital of France"], [_SAMPLE_REPLIES["Plain answer"]], None),
     ("Fake contact card", *_SAMPLE_PROMPTS["Fake contact card"], [_SAMPLE_REPLIES["Email and phone"]], None),

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
+
+- Validate replies asynchronously or in ordered batches. Add custom redaction patterns with the optional `patterns` extra. See the [service guide](docs/PRODUCTION.md).
+- Expose decision reason codes in Python, report schema failures after redaction as `redaction_invalid` and limit sensitive data in schema errors and logs. Review the [migration notes](docs/PRODUCTION.md#migration-notes).
+- Simplify the playground response checker to six examples.
 
 - Add opt-in organization context and experimental FP32 CPU name inference. [Accuracy and performance limits](docs/RESULTS.md#organization-context) include the separate holdout.
 

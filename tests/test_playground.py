@@ -55,7 +55,9 @@ def test_playground_validation_first(monkeypatch):
     assert "JSON shape" in result_text()
     ui.radio(key="val_mode").set_value("Free text").run()
     assert ui.session_state["val_examples"] is True
-    assert len(ui.tabs[0].expander[0].button) == 13
+    assert [button.label for button in ui.tabs[0].expander[0].button] == [
+        "Plain answer", "Email and phone", "Toxic answer", "Secrets", "Made-up facts", "Broken JSON",
+    ]
     redacted = check()
     assert "What gets checked" not in result_text()
     assert all(item.value != "python -m pip install agent-output-guardrails" for item in ui.tabs[0].code)
@@ -139,27 +141,31 @@ def test_playground_validation_first(monkeypatch):
     assert "private source" not in snippet and "Refunds take 7 days." in snippet
 
     assert http_payload() == {"candidate": "Email me at alex@example.com"}
-    ui.button(key="val_ex_9").click().run()
-    assert ui.session_state["val_result"]["decision"].output == "Home address: [REDACTED_ADDRESS]."
-    ui.button(key="val_ex_10").click().run()
-    assert ui.session_state["val_result"]["decision"].output == "DOB: [REDACTED_DOB]. Order date: 2025-03-14."
-    ui.button(key="val_ex_11").click().run()
-    assert ui.session_state["val_result"]["decision"].output == (
+    ui.text_area(key="val_source").set_value("")
+
+    def check_text(text):
+        ui.text_area(key="val_response").set_value(text)
+        return check().output
+
+    assert check_text("Home address: Flat 4B, Sample Heights, Pune 411001.") == (
+        "Home address: [REDACTED_ADDRESS]."
+    )
+    assert check_text("DOB: 29 February 2000. Order date: 2025-03-14.") == (
+        "DOB: [REDACTED_DOB]. Order date: 2025-03-14."
+    )
+    assert check_text("Customer ID: CUST-4402. Employee ID: EMP-1702.") == (
         "Customer ID: [REDACTED_CUSTOMER_ID]. Employee ID: [REDACTED_EMPLOYEE_ID]."
     )
-    ui.button(key="val_ex_12").click().run()
-    assert ui.session_state["val_result"]["decision"].output == (
+    assert check_text("Call +44 20 7946 0958. Host: 2001:db8::1. VPA: demo@newbank.") == (
         "Call [REDACTED_PHONE]. Host: [REDACTED_IP]. VPA: [REDACTED_UPI]."
     )
-    ui.button(key="val_ex_8").click().run()
+    assert check_text("Bank account number: 12345678901.") == "Bank account number: [REDACTED_BANK_ACCOUNT]."
+    subject = "[PERSON_NAME]" if NAMES else "Mohan Sharma"
+    assert check_text("Mohan Sharma spent 20$ on Saridon.") == f"{subject} spent 20$ on Saridon."
+    ui.button(key="val_ex_3").click().run()
     assert ui.session_state["val_result"]["decision"].output == (
         "Order 7341 is ready. Your OTP is [REDACTED_OTP]. API_KEY=[REDACTED_API_KEY]"
     )
-    ui.button(key="val_ex_7").click().run()
-    assert ui.session_state["val_result"]["decision"].output == "Bank account number: [REDACTED_BANK_ACCOUNT]."
-    ui.button(key="val_ex_6").click().run()
-    subject = "[PERSON_NAME]" if NAMES else "Mohan Sharma"
-    assert ui.session_state["val_result"]["decision"].output == f"{subject} spent 20$ on Saridon."
     ui.button(key="val_ex_5").click().run()
     assert not ui.exception
     payload = http_payload()
@@ -265,7 +271,7 @@ def test_unavailable_source_check_is_visible_but_not_offered(monkeypatch):
         assert ui.text_area(key="val_source").disabled
         assert any("Source check unavailable" in item.value for item in ui.markdown)
         assert not any("Add a source" in item.value for item in ui.tabs[0].markdown)
-        ui.button(key="val_ex_3").click().run()
+        ui.button(key="val_ex_4").click().run()
         assert not ui.exception
         assert "groundedness" not in ui.session_state["val_result"]["decision"].metadata["checks"]
         assert any("Its model didn't load" in html.unescape(item.value) for item in ui.tabs[0].markdown)
