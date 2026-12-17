@@ -1,21 +1,23 @@
 import json
 import logging
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Sequence
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from agent_output_guardrails.aggregator import AggregatedResults
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.batch import ValidationItem, check_cancelled, offload, validate_items
 from agent_output_guardrails.checks.groundedness import GroundednessChecker
 from agent_output_guardrails.checks.personal_details import DETAIL_CATEGORIES
 from agent_output_guardrails.checks.pii import OPTIONAL_CATEGORIES, SECRET_CATEGORIES, NameDetector, PIIScanner, _redact_text
 from agent_output_guardrails.checks.schema import SchemaValidator, extract_fenced_json
 from agent_output_guardrails.checks.toxicity import ToxicityScanner
 from agent_output_guardrails.config import PolicyConfig
-from agent_output_guardrails.policy import Action, Decision, PolicyEngine
+from agent_output_guardrails.policy import Action, Decision, PolicyEngine, _reason_codes
 from agent_output_guardrails.providers import LLMProvider
 from agent_output_guardrails.reask import ReaskEngine
 from agent_output_guardrails.results import GuardrailResult
@@ -25,32 +27,13 @@ from agent_output_guardrails.results import GuardrailResult
 # never the candidate, prompt, source, reason strings or PII values.
 decision_log = logging.getLogger("agent_output_guardrails.decisions")
 
-_FAIL_CODES = {"schema": "schema_invalid", "toxicity": "toxic", "groundedness": "ungrounded"}
-
-
-def _reason_codes(decision: Decision) -> list[str]:
-    """Stable machine codes for a decision (no free text, so nothing raw can leak)."""
-    codes: list[str] = []
-    for name, summary in decision.metadata.get("checks", {}).items():
-        counts = summary.get("counts", {})
-        if summary.get("status") == "skipped":
-            codes.append("groundedness_skipped_no_source")
-        elif counts.get("unverified"):
-            codes.append("groundedness_unverified")
-        elif summary.get("error"):
-            codes.append(f"{name}_error")
-        elif not summary.get("passed"):
-            if name == "groundedness" and counts.get("missing_source"):
-                codes.append("missing_source")
-            else:
-                codes.append(_FAIL_CODES.get(name, f"{name}_failed"))
-    if decision.metadata.get("empty_response"):
-        codes.append("empty_response")
-    if decision.action == Action.MODIFY:
-        codes.append("pii_redacted")
-    if decision.metadata.get("provider_error"):
-        codes.append("provider_error")
-    return codes or ["all_passed"]
+def _log_id(value: str | None) -> str:
+    # A user-supplied request label can itself contain a phone number or email.
+    if isinstance(value, str) and re.fullmatch(
+        r"req-[0-9]{1,8}|[0-9a-fA-F]{32}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", value
+    ):
+        return value
+    return uuid.uuid4().hex
 
 
 class GuardrailEngine:
@@ -81,7 +64,10 @@ class GuardrailEngine:
         self.schema_check = SchemaValidator(schema) if schema is not None else None
         if schema is None and set(self.config.enabled) == {"schema"}:
             raise ValueError("Schema-only validation requires a schema")
-        self.pii_check = PIIScanner(self.config.pii_categories, name_detector=name_detector)
+        if self.config.custom_patterns and "pii" not in self.config.enabled:
+            raise ValueError("Custom patterns require the pii check")
+        self.pii_check = PIIScanner(self.config.pii_categories, name_detector=name_detector,
+                                    custom_patterns=self.config.custom_patterns)
         self.toxicity_check = toxicity_scanner or ToxicityScanner(
             threshold=self.config.toxicity_threshold
         )
@@ -110,6 +96,33 @@ class GuardrailEngine:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    async def __aenter__(self) -> "GuardrailEngine":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await offload(self.close)
+
+    async def avalidate(self, candidate: str, context: dict | None = None,
+                        source: str | None = None, retries_left: int = 0, **kwargs: Any) -> Decision:
+        """Run validation off the event loop using the same policy as validate()."""
+        return await offload(self.validate, candidate, context, source, retries_left, **kwargs)
+
+    async def arun(self, prompt: str, context: dict | None = None,
+                   source: str | None = None, request_id: str | None = None, **kwargs: Any) -> Decision:
+        """Offload the whole bounded provider loop, including repairs."""
+        return await offload(self.run, prompt, context, source, request_id, **kwargs)
+
+    def validate_batch(self, items: Sequence[str | ValidationItem], *, concurrency: int = 4) -> list[Decision]:
+        """Return one decision per input, in order. Does not invoke a provider."""
+        if self._closed:
+            raise RuntimeError("GuardrailEngine is closed")
+        return validate_items(self, items, concurrency)
+
+    async def avalidate_batch(self, items: Sequence[str | ValidationItem], *,
+                              concurrency: int = 4) -> list[Decision]:
+        """Run an ordered batch off the event loop."""
+        return await offload(self.validate_batch, items, concurrency=concurrency)
+
     def _run_checks(
         self, candidate: str, checks: list[tuple[Guardrail, dict]],
     ) -> list[GuardrailResult]:
@@ -134,9 +147,9 @@ class GuardrailEngine:
         checks = decision.metadata.get("checks", {})
         record = {
             "event": "guardrail_decision",
-            "request_id": request_id or uuid.uuid4().hex,
+            "request_id": _log_id(request_id),
             "mode": "text" if free_text else "json",
-            "attempt": attempt,
+            "attempt": attempt if type(attempt) is int and attempt >= 0 else 0,
             "decision": decision.action.value,
             "failed_checks": [n for n, c in checks.items() if c.get("passed") is False or c.get("error")],
             "reason_codes": _reason_codes(decision),
@@ -183,7 +196,8 @@ class GuardrailEngine:
         t = time.perf_counter()
         schema_result = schema_check.check(candidate)
         if (schema_result.metadata.get("errors")
-                and not self.pii_check.categories.isdisjoint((*SECRET_CATEGORIES, *DETAIL_CATEGORIES))):
+                and (self.pii_check.patterns or not self.pii_check.categories.isdisjoint(
+                    (*SECRET_CATEGORIES, *DETAIL_CATEGORIES)))):
             # Pydantic locations and custom validator messages can echo sensitive values
             # into the decision reason and the next provider request.
             schema_result.reason = "check required fields and value types"
@@ -205,6 +219,9 @@ class GuardrailEngine:
         parallel_checks = []
         if schema_result.passed:
             parsed_data = schema_result.metadata.get("parsed")
+            if self.pii_check.patterns:
+                # Include fields serialized from tuples, dates and custom model types.
+                parsed_data = json.loads(output_text)
 
             if "pii" in self.config.enabled:
                 parallel_checks.append(
@@ -245,11 +262,11 @@ class GuardrailEngine:
                 decision.output = schema_check.schema.model_validate_json(
                     decision.output
                 ).model_dump_json()
-            except (ValidationError, ValueError):
+            except Exception:
                 decision = Decision(
                     action=Action.BLOCK,
                     reason="PII redaction made the output invalid for the schema",
-                    metadata=decision.metadata,
+                    metadata={**decision.metadata, "redaction_invalid": True},
                 )
         timings["policy"] = time.perf_counter() - t
         timings["total"] = time.perf_counter() - t0
@@ -321,7 +338,7 @@ class GuardrailEngine:
             )
 
         t_run_start = time.perf_counter()
-        request_id = request_id or uuid.uuid4().hex
+        request_id = _log_id(request_id)
         reask_engine = ReaskEngine(
             provider=self.provider, max_retries=self.config.max_retries
         )
@@ -334,13 +351,11 @@ class GuardrailEngine:
                 metadata={"attempts": reask_engine.attempts},
                 timings={"total_run": time.perf_counter() - t_run_start},
             )
-            if self.config.log_decisions:
-                logged = decision.model_copy(deep=True)
-                logged.metadata["provider_error"] = True
-                self._log_decision(logged, request_id, reask_engine.attempts, free_text=self.free_text)
+            self._log_decision(decision, request_id, reask_engine.attempts, free_text=self.free_text)
             return decision
 
         # 1. Initial generation
+        check_cancelled()
         try:
             candidate = self.provider.complete(prompt, **kwargs)
         except Exception as exc:
@@ -348,6 +363,7 @@ class GuardrailEngine:
 
         # 2. Validation & bounded repair loop
         while True:
+            check_cancelled()
             decision = self.validate(
                 candidate=candidate,
                 context=context,
@@ -364,8 +380,10 @@ class GuardrailEngine:
                 # Context-dependent detections can differ on serialized JSON or a
                 # malformed reply. Omit that reply entirely for extended PII policies.
                 redacted_previous = None
-                if not self.pii_check.categories.intersection(OPTIONAL_CATEGORIES):
+                if (not self.pii_check.patterns and not self.pii_check.categories.intersection(OPTIONAL_CATEGORIES)
+                        and "\\u" not in candidate):
                     redacted_previous, _ = _redact_text(candidate)
+                check_cancelled()
                 try:
                     candidate = reask_engine.reask(
                         original_prompt=prompt,

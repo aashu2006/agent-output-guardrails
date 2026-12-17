@@ -19,6 +19,7 @@ class PolicyConfig(BaseModel):
         default=["email", "phone", "aadhaar", "pan", "card", "ip",
                  "upi", "gstin", "ifsc", "passport", "driving_licence"], min_length=1
     )
+    custom_patterns: list[str] = Field(default_factory=list, max_length=32, repr=False)
     cache_source_embeddings: bool = False
     groundedness_threshold: float = Field(0.7, ge=0, le=1)
     groundedness_t_low: float = Field(0.35, ge=0, le=1)

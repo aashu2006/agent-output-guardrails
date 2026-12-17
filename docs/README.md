@@ -6,6 +6,8 @@ Reuse one engine across requests. Show `decision.output` for `allow` and `modify
 
 In the [playground](https://agent-output-guardrails.streamlit.app/?embed=true), open **Use in your app** after a check to copy a Python, API or cURL example.
 
+The [Phase 3 service guide](PRODUCTION.md) covers async requests, ordered batches, custom identifiers and migration notes for the local checkout.
+
 ## Personal data
 
 The [category table](LLD.md#personal-data) lists the 11 defaults and 14 opt-ins. SDK 2.1.0 includes names, bank accounts and eight secret categories. [Addresses, birth dates and staff or customer IDs](#labelled-personal-data) require the local checkout. For [secrets](#secrets) alone, skip the name model. For names, install the SDK and model once.

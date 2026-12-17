@@ -5,6 +5,7 @@ from functools import lru_cache
 from threading import Lock
 
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks.custom import compile_patterns, custom_spans, merge_custom
 from agent_output_guardrails.checks.contact_patterns import contact_spans, upi_field
 from agent_output_guardrails.checks.indic_ner import IndicDetector
 from agent_output_guardrails.checks.name_context import person_offsets
@@ -159,6 +160,7 @@ def _detected_people(text: str, detector: NameDetector):
 
 def _redact_text(
     text: str, categories: frozenset[str] | None = None, name_detector: NameDetector | None = None,
+    patterns: tuple = (),
 ) -> tuple[str, dict[str, int]]:
     """Returns (sanitized_text, counts). Match on normalized copy -> overlap drop -> redact original."""
     norm, index_map = _normalize(text)
@@ -205,13 +207,22 @@ def _redact_text(
         if not overlaps:
             kept.append((start, end, cat))
 
-    # right-to-left replace on the ORIGINAL text taaki positions shift na hon
+    if patterns:
+        kept = merge_custom(kept, list(custom_spans(norm, patterns)))
+
+    # Build once from original offsets, even for many adjacent custom matches.
     counts: dict[str, int] = {}
-    for start, end, cat in sorted(kept, reverse=True):
+    parts = []
+    cursor = 0
+    for start, end, cat in sorted(kept):
         o_start, o_end = index_map[start], index_map[end - 1] + 1
-        text = text[:o_start] + REPLACEMENTS[cat] + text[o_end:]
+        parts.append(text[cursor:o_start])
+        parts.append("[REDACTED_CUSTOM]" if cat == "custom" else REPLACEMENTS[cat])
+        cursor = o_end
         counts[cat] = counts.get(cat, 0) + 1
-    return text, counts
+    parts.append(text[cursor:])
+    return "".join(parts), counts
+
 
 def _normalized_fields(obj):
     if isinstance(obj, str):
@@ -225,10 +236,10 @@ def _normalized_fields(obj):
             yield from _normalized_fields(value)
 
 
-def _walk_and_redact(obj, counts, categories, name_detector=None):
+def _walk_and_redact(obj, counts, categories, name_detector=None, patterns=()):
     """Parsed dict/list mein recursively ghus ke har string field (keys + values) saaf karo."""
     if isinstance(obj, str):
-        clean, c = _redact_text(obj, categories, name_detector)
+        clean, c = _redact_text(obj, categories, name_detector, patterns)
         for k, v in c.items():
             counts[k] = counts.get(k, 0) + v
         return clean
@@ -237,7 +248,7 @@ def _walk_and_redact(obj, counts, categories, name_detector=None):
         for k, v in obj.items():
             clean_k = k
             if isinstance(k, str):
-                clean_k, c_k = _redact_text(k, categories, name_detector)
+                clean_k, c_k = _redact_text(k, categories, name_detector, patterns)
                 for cat, count in c_k.items():
                     counts[cat] = counts.get(cat, 0) + count
             if clean_k in cleaned:
@@ -259,17 +270,22 @@ def _walk_and_redact(obj, counts, categories, name_detector=None):
                 cleaned[clean_k] = REPLACEMENTS[category]
                 counts[category] = counts.get(category, 0) + 1
             else:
-                cleaned[clean_k] = _walk_and_redact(v, counts, categories, name_detector)
+                cleaned[clean_k] = _walk_and_redact(v, counts, categories, name_detector, patterns)
         return cleaned
     if isinstance(obj, list):
-        return [_walk_and_redact(item, counts, categories, name_detector) for item in obj]
+        return [_walk_and_redact(item, counts, categories, name_detector, patterns) for item in obj]
+    if patterns and type(obj) in (float, int) and next(custom_spans(str(obj), patterns), None):
+        counts["custom"] = counts.get("custom", 0) + 1
+        return "[REDACTED_CUSTOM]"
     return obj  # numbers, bools, None as-is
 
 
 class PIIScanner(Guardrail):
     name = "pii"
 
-    def __init__(self, categories: list[str] | None = None, *, name_detector: NameDetector | None = None):
+    def __init__(self, categories: list[str] | None = None, *, name_detector: NameDetector | None = None,
+                 custom_patterns: list[str] | None = None):
+        self.patterns = compile_patterns(custom_patterns)
         self.name_detector = name_detector
         self.categories = frozenset(PATTERNS if categories is None else categories)
         if name_detector is not None and ("person_name" not in self.categories or not callable(name_detector)):
@@ -287,32 +303,32 @@ class PIIScanner(Guardrail):
             detector = self.name_detector
             if isinstance(detector, IndicDetector):
                 detector = detector.for_fields(_normalized_fields(parsed))
-            cleaned = _walk_and_redact(parsed, counts, self.categories, detector)
+            cleaned = _walk_and_redact(parsed, counts, self.categories, detector, self.patterns)
             # Compare decoded fields when matching depends on field labels or
             # entity context. Serialized JSON may contain escapes and punctuation.
-            contextual = not self.categories.isdisjoint(OPTIONAL_CATEGORIES)
+            contextual = bool(self.patterns) or not self.categories.isdisjoint(OPTIONAL_CATEGORIES)
             if contextual:
                 body = extract_fenced_json(candidate) if ctx.get("fence_stripped") else None
                 raw = json.loads(body[0] if body else candidate)
                 if raw != parsed:
                     raw_counts = {}
-                    _walk_and_redact(raw, raw_counts, self.categories, self.name_detector)
+                    _walk_and_redact(raw, raw_counts, self.categories, self.name_detector, self.patterns)
                     undeclared = {k: n - counts.get(k, 0) for k, n in raw_counts.items()
                                   if n > counts.get(k, 0)}
             # prose outside a stripped code fence is never shipped, but it is still scanned
             outside = ctx.get("outside_text")
             if outside:
-                _, outside_counts = _redact_text(outside, self.categories, self.name_detector)
+                _, outside_counts = _redact_text(outside, self.categories, self.name_detector, self.patterns)
                 for k, v in outside_counts.items():
                     counts[k] = counts.get(k, 0) + v
             if not contextual:
-                _, raw_counts = _redact_text(candidate, self.categories, self.name_detector)
+                _, raw_counts = _redact_text(candidate, self.categories, self.name_detector, self.patterns)
                 undeclared = {k: n - counts.get(k, 0) for k, n in raw_counts.items()
                               if n > counts.get(k, 0)}
             transformed = json.dumps(cleaned) if counts or undeclared else None
         else:
             # fallback: raw text pe (schema ke bina standalone use)
-            cleaned_text, counts = _redact_text(candidate, self.categories, self.name_detector)
+            cleaned_text, counts = _redact_text(candidate, self.categories, self.name_detector, self.patterns)
             transformed = cleaned_text if counts else None
 
         return GuardrailResult(
