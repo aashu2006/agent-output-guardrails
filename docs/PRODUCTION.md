@@ -1,9 +1,9 @@
 # Validation in a service
 
-These features are available in the Phase 3 checkout. The installed PyPI release has a different API. Run the [offline queue example](../examples/production.py) from the repo root.
+These features require SDK 2.2.0 or later. Run the [offline queue example](../examples/production.py) from the repo root.
 
 ```bash
-python -m pip install -e ".[patterns]"
+python -m pip install "agent-output-guardrails[patterns]>=2.2.0"
 python -m examples.production
 ```
 

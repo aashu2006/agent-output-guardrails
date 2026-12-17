@@ -1,6 +1,6 @@
 [project]
 name = "agent-output-guardrails"
-version = "2.1.0"
+version = "2.2.0"
 description = "Validate AI replies, redact personal data and check claims against a source."
 readme = "docs/PYPI.md"
 keywords = ["llm", "guardrails", "pii", "redaction", "validation"]
@@ -14,7 +14,7 @@ Homepage = "https://agent-output-guardrails.streamlit.app/?embed=true"
 Documentation = "https://github.com/aashu2006/agent-output-guardrails#readme"
 Repository = "https://github.com/aashu2006/agent-output-guardrails"
 Issues = "https://github.com/aashu2006/agent-output-guardrails/issues"
-Changelog = "https://github.com/aashu2006/agent-output-guardrails/blob/dev/CHANGELOG.md"
+Changelog = "https://github.com/aashu2006/agent-output-guardrails/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 patterns = ["regex>=2024.11.6"]

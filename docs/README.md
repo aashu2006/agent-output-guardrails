@@ -6,11 +6,11 @@ Reuse one engine across requests. Show `decision.output` for `allow` and `modify
 
 In the [playground](https://agent-output-guardrails.streamlit.app/?embed=true), open **Use in your app** after a check to copy a Python, API or cURL example.
 
-The [Phase 3 service guide](PRODUCTION.md) covers async requests, ordered batches, custom identifiers and migration notes for the local checkout.
+The [service guide](PRODUCTION.md) covers async requests, ordered batches, custom identifiers and migration notes for SDK 2.2.0.
 
 ## Personal data
 
-The [category table](LLD.md#personal-data) lists the 11 defaults and 14 opt-ins. SDK 2.1.0 includes names, bank accounts and eight secret categories. [Addresses, birth dates and staff or customer IDs](#labelled-personal-data) require the local checkout. For [secrets](#secrets) alone, skip the name model. For names, install the SDK and model once.
+The [category table](LLD.md#personal-data) lists the 11 defaults and 14 opt-ins. SDK 2.1.0 added names, bank accounts and eight secret categories. [Addresses, birth dates and staff or customer IDs](#labelled-personal-data) require SDK 2.2.0 or later. For [secrets](#secrets) alone, skip the name model. For names, install the SDK and model once.
 
 ```bash
 python -m pip install "agent-output-guardrails[ner]>=2.1.0"
@@ -35,14 +35,14 @@ with GuardrailEngine(config=config) as engine:
 - Bank checks require labels like `bank account`, `account number`, `acct` or `a/c`. A generic account number can also identify a non-bank account. Bare digits can still trigger existing phone, card or Aadhaar rules. Use strings for account fields in JSON. An incompatible schema blocks redacted output.
 - For the local playground, install the checkout with `.[ml,llm,ner]` and Streamlit, install the model as above, then run `python -m streamlit run deploy/streamlit/app.py`. The playground shows which optional categories are active.
 
-### Expanded coverage in the local checkout
+### Expanded coverage in 2.2.0
 
-- The same `phone`, `ip` and `upi` switches now cover common international numbers starting with `+`, IPv6 literals and additional payment handles. A VPA label allows unfamiliar handles such as `VPA: demo@newbank`. Test existing policies against [the changed matches](../CHANGELOG.md#unreleased) before upgrading.
-- For the new name checks, install `python -m pip install -e ".[ner]"` from the checkout and install the English model as above. The model checks short contact phrases in extra contexts, including `I spoke with Manish Bhat this morning.` and `Isha se baat hui.` A whole phrase must get a PERSON prediction to add a mask. A small list of given names triggers extra NER checks. Common place names and support terms limit false alarms. These hints can miss names that double as places, and unfamiliar single names still slip through. The extra includes AnyAscii for local transliteration of selected Indian scripts. Without it, the transliteration step is skipped. [See the measured limits](RESULTS.md#name-generalization).
+- The same `phone`, `ip` and `upi` switches now cover common international numbers starting with `+`, IPv6 literals and additional payment handles. A VPA label allows unfamiliar handles such as `VPA: demo@newbank`. Test existing policies against [the changed matches](../CHANGELOG.md#220) before upgrading.
+- For the new name checks, run `python -m pip install "agent-output-guardrails[ner]>=2.2.0"` and install the English model as above. The model checks short contact phrases in extra contexts, including `I spoke with Manish Bhat this morning.` and `Isha se baat hui.` A whole phrase must get a PERSON prediction to add a mask. A small list of given names triggers extra NER checks. Common place names and support terms limit false alarms. These hints can miss names that double as places, and unfamiliar single names still slip through. The extra includes AnyAscii for local transliteration of selected Indian scripts. Without it, the transliteration step is skipped. [See the measured limits](RESULTS.md#name-generalization).
 
 ### Optional local engines
 
-The checkout supports an [experimental ONNX CPU backend](BENCHMARKS.md#standalone-onnx). The default install still requires only Pydantic. For concurrent requests, `GuardrailEngine(check_workers=4)` lets the shared pool run four checks at once. The default is two. More workers also use more CPU and memory. [Measure with your own workload](RESULTS.md#standalone-onnx-load-test).
+SDK 2.2.0 supports an [experimental ONNX CPU backend](BENCHMARKS.md#standalone-onnx). The default install still requires only Pydantic. For concurrent requests, `GuardrailEngine(check_workers=4)` lets the shared pool run four checks at once. The default is two. More workers also use more CPU and memory. [Measure with your own workload](RESULTS.md#standalone-onnx-load-test).
 
 To try a separate model for Indian names, install the ML dependencies, [download the pinned files](BENCHMARKS.md#india-name-challenge) and point the loader to that directory. The example keeps the normal PII categories enabled and replaces the spaCy detector for this scanner only.
 
@@ -73,7 +73,7 @@ See the [comparison and limitations](RESULTS.md#india-name-challenge). A custom 
 
 ### Labelled personal data
 
-Unreleased. Run `python -m pip install -e .` from the repository root. These four checks run locally with no extra dependencies. Enable each independently.
+Run `python -m pip install "agent-output-guardrails>=2.2.0"`. These four checks run locally with no extra dependencies. Enable each independently.
 
 ```python
 from agent_output_guardrails import GuardrailEngine, PolicyConfig
