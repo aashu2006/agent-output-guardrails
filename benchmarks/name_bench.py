@@ -24,6 +24,17 @@ CASES = {
         ("रवि कुमार को कॉल करें।", "रवि कुमार"), ("आशा राव का फोन आया।", "आशा राव"),
         ("राहुल का ऑर्डर रद्द हुआ।", "राहुल"),
     ],
+    "Regional labels": [
+        ("பெயர்: குமார் ராஜ்", "குமார் ராஜ்"), ("નામ: મીરા પટેલ", "મીરા પટેલ"),
+        ("ಹೆಸರು: ಅನಿತಾ ರಾವ್", "ಅನಿತಾ ರಾವ್"), ("పేరు: రవి కుమార్", "రవి కుమార్"),
+        ("Name: ਸਿਮਰਨ ਕੌਰ", "ਸਿਮਰਨ ਕੌਰ"), ("Name: അനു ജോസ്", "അനു ജോസ്"),
+        ("নাম: অমিত দাস", "অমিত দাস"),
+    ],
+    "Mixed controls": [(s, None) for s in (
+        "Contact Customer Support.", "Google Pay ka issue hai.", "Name: New Delhi",
+        "Name: Mumbai Central", "आपका ऑर्डर रद्द हुआ।", "दिल्ली का मौसम अच्छा है।",
+        "Name: Payment Successful",
+    )],
     "Controls": [(s, None) for s in (
         "Acme Corp is based in New Delhi.", "Saridon", "Payment Successful", "Bank of India",
         "Order ID: 123456789012", "Google Pay is available.", "New York City", "Mumbai Central",

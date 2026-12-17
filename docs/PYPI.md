@@ -30,11 +30,13 @@ block Answer unavailable.
 
 Replace the sample replies with your model output. Reuse one engine and send `safe_reply` to the user. If validation fails, keep the fallback.
 
+For [async validation, ordered batches and custom patterns](https://github.com/aashu2006/agent-output-guardrails/blob/main/docs/PRODUCTION.md), see the service guide.
+
 ## Optional checks
 
-- **Personal data** — The default scanner checks 11 identifier types. See [optional name, bank and secret checks](https://github.com/aashu2006/agent-output-guardrails/blob/dev/docs/README.md#personal-data) for setup and version requirements.
-- **JSON** — Pass a Pydantic model as `schema`. [See the example](https://github.com/aashu2006/agent-output-guardrails/blob/dev/examples/quickstart.py).
+- **Personal data** — The default scanner checks 11 identifier types. See [optional personal data and secret checks](https://github.com/aashu2006/agent-output-guardrails/blob/main/docs/README.md#personal-data) for setup and version requirements.
+- **JSON** — Pass a Pydantic model as `schema`. [See the example](https://github.com/aashu2006/agent-output-guardrails/blob/main/examples/quickstart.py).
 - **Toxicity and source checks** — Install `agent-output-guardrails[ml]` and enable the checks in `PolicyConfig`. Models download on first use.
-- **Local API** — Install `agent-output-guardrails[api]` and follow the [server guide](https://github.com/aashu2006/agent-output-guardrails/blob/dev/docs/API.md).
+- **Local API** — Install `agent-output-guardrails[api]` and follow the [server guide](https://github.com/aashu2006/agent-output-guardrails/blob/main/docs/API.md).
 
-Checks can miss personal data or block valid replies. [See the test results and known limits](https://github.com/aashu2006/agent-output-guardrails/blob/dev/docs/RESULTS.md).
+Checks can miss personal data or block valid replies. [See the test results and known limits](https://github.com/aashu2006/agent-output-guardrails/blob/main/docs/RESULTS.md).

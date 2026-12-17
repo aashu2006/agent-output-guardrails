@@ -84,3 +84,54 @@ def test_invalid_benchmark_modes(monkeypatch, args):
     monkeypatch.setattr("sys.argv", ["bench", *args])
     with pytest.raises(SystemExit, match="2"):
         latency_bench.main()
+
+
+def test_profile_skips_warmup_and_restores_model_functions():
+    from types import SimpleNamespace
+    from benchmarks.model_profile import profile
+
+    def classifier():
+        return 0.1
+
+    classifier.tokenizer = object()
+    toxicity = SimpleNamespace(_classifier=classifier, _get_classifier=lambda: classifier)
+
+    def embedder():
+        return None
+
+    def nli():
+        return None
+
+    ground = SimpleNamespace(_get_embedder=lambda: embedder, _get_nli=lambda: nli)
+
+    def validate(candidate, source):
+        assert toxicity._classifier.tokenizer is classifier.tokenizer
+        toxicity._classifier()
+        ground._embedder()
+        ground._nli_classifier()
+        return SimpleNamespace(metadata={"checks": {"toxicity": {"error": False}}})
+
+    engine = SimpleNamespace(toxicity_check=toxicity, groundedness_check=ground, validate=validate)
+    samples = profile(engine, requests=3)
+    assert {key: len(v) for key, v in samples.items()} == {
+        "toxicity": 3, "embedding": 3, "entailment": 3,
+    }
+    assert toxicity._classifier is classifier
+    assert ground._embedder is embedder and ground._nli_classifier is nli
+
+
+def test_onnx_comparison_refuses_partial_coverage(monkeypatch):
+    from benchmarks import onnx_pipeline
+
+    monkeypatch.setattr(onnx_pipeline, "cases", lambda: [("{}", "synthetic")])
+    with _pii_engine() as engine, pytest.raises(RuntimeError, match="Checker error"):
+        list(onnx_pipeline.decisions(engine, workers=2))
+
+
+def test_onnx_comparison_refuses_decision_drift_without_logging_text(monkeypatch, capsys):
+    from benchmarks import onnx_pipeline
+
+    monkeypatch.setattr(onnx_pipeline, "decisions", lambda *_: iter([("allow", "synthetic")]))
+    with pytest.raises(RuntimeError, match="Parity failed"):
+        onnx_pipeline.verify(None, [("block", None)], 2)
+    assert "synthetic" not in capsys.readouterr().out

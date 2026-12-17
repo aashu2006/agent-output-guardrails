@@ -20,6 +20,8 @@ def python_example(config: PolicyConfig, schema_text: str | None, has_source: bo
         extras = [key for key, enabled in (("ml", needs_ml), ("ner", names)) if enabled]
         suffix = f"[{','.join(extras)}]" if extras else ""
         install = f'python -m pip install "agent-output-guardrails{suffix}>=2.1.0"'
+        if {"address", "dob", "customer_id", "employee_id"}.intersection(config.pii_categories):
+            install = f'# From the repository root (unreleased SDK)\npython -m pip install ".{suffix}"'
         if names:
             install += "\npython -m spacy download en_core_web_sm"
     imports = "from agent_output_guardrails import GuardrailEngine, PolicyConfig"

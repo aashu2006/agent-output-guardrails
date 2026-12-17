@@ -12,12 +12,14 @@ class PolicyConfig(BaseModel):
     )
     pii_categories: list[Literal[
         "email", "phone", "aadhaar", "pan", "card", "ip",
-        "upi", "gstin", "ifsc", "passport", "driving_licence", "person_name", "bank_account",
+        "upi", "gstin", "ifsc", "passport", "driving_licence", "person_name", "bank_account", "address", "dob",
+        "customer_id", "employee_id",
         "api_key", "password", "access_token", "otp", "pin", "cvv", "private_key", "connection_string",
     ]] = Field(
         default=["email", "phone", "aadhaar", "pan", "card", "ip",
                  "upi", "gstin", "ifsc", "passport", "driving_licence"], min_length=1
     )
+    custom_patterns: list[str] = Field(default_factory=list, max_length=32, repr=False)
     cache_source_embeddings: bool = False
     groundedness_threshold: float = Field(0.7, ge=0, le=1)
     groundedness_t_low: float = Field(0.35, ge=0, le=1)

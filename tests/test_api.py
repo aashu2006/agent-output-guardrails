@@ -189,3 +189,32 @@ def test_failed_warmup_stops_startup(monkeypatch, similarity, message):
     with pytest.raises(RuntimeError, match=message):
         with TestClient(create_app(PolicyConfig(enabled=["groundedness"]))):
             pytest.fail("API started without the configured model")
+
+
+def test_engine_factory_uses_app_policy_and_closes():
+    from agent_output_guardrails.engine import GuardrailEngine
+
+    config = PolicyConfig(enabled=["pii"], pii_categories=["person_name"])
+
+    def factory(config):
+        return GuardrailEngine(config=config, name_detector=lambda _: [(0, 4)])
+
+    app = create_app(config, engine_factory=factory)
+    with TestClient(app) as client:
+        assert app.state.engine.config is config
+        result = client.post("/v1/validate", json={"candidate": "Demo called."})
+        assert result.json()["output"] == "[PERSON_NAME] called."
+    with pytest.raises(RuntimeError, match="closed"):
+        app.state.engine.validate("Demo called.")
+
+
+def test_server_only_custom_patterns_and_redaction_failure():
+    with TestClient(create_app(PolicyConfig(custom_patterns=[r"CASE-\d+", r"\b81234\b"]))) as c:
+        response = c.post("/v1/validate", json={"candidate": "Ticket CASE-42"})
+        assert response.json()["output"] == "Ticket [REDACTED_CUSTOM]"
+        assert "CASE-42" not in response.text
+        blocked = c.post("/v1/validate", json={"candidate": '{"code":81234}', "schema": {"code": "int"}})
+        assert blocked.json()["reason_codes"] == ["redaction_invalid"]
+        assert blocked.json()["output"] is None and "81234" not in blocked.text
+        rejected = c.post("/v1/validate", json={"candidate": "CASE-42", "custom_patterns": ["CASE"]})
+        assert rejected.status_code == 422 and "CASE" not in rejected.text

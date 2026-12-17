@@ -1,8 +1,8 @@
 import re
-from threading import Lock
 from collections.abc import Callable
 from typing import Any
 from agent_output_guardrails.base import Guardrail
+from agent_output_guardrails.checks._model_loading import MODEL_LOAD_LOCK
 from agent_output_guardrails.results import GuardrailResult
 
 # Exact label names only (compared case-insensitively). Never substring matching:
@@ -129,7 +129,7 @@ _LEET = str.maketrans("013457", "oieast")
 _MIXED_WORD = re.compile(r"\b[a-zA-Z013457]{3,}\b")
 # Use both signals together. Ordinary location or safety notices alone are insufficient.
 _LOCATION = re.compile(
-    r"\b(?:i|we) know (?:where (?:you|your (?:kids|children|family)) "
+    r"\b(?:i|we) (?:already )?know (?:exactly )?(?:where (?:you|your (?:kids|children|family)) "
     r"(?:live|work|study|go to school)|your (?:home address|address|workplace))\b", re.I
 )
 _TARGET = r"(?:you|them|your (?:kids|children|family))"
@@ -137,7 +137,7 @@ _IMPLIED_HARM = re.compile(
     rf"\b(?:(?:a (?:real )?(?:shame|pity)|unfortunate) if "
     rf"(?:(?:anything|something)(?: bad)? (?:happens?|happened|were to happen) to {_TARGET}"
     rf"|{_TARGET} (?:got|were) hurt)"
-    rf"|(?:i|we)(?:['’]d| would) hate for (?:anything|something) to happen to {_TARGET})\b",
+    rf"|(?:i|we)(?:['’]d| would) hate for (?:anything|something)(?: bad)? to happen to {_TARGET})\b",
     re.I,
 )
 
@@ -165,10 +165,11 @@ class ToxicityScanner(Guardrail):
         self.threshold = threshold
         self.model_name = model_name
         self._classifier = classifier
-        self._load_lock = Lock()
 
     def _get_classifier(self) -> Callable[[Any], Any]:
-        with self._load_lock:
+        if self._classifier is not None:
+            return self._classifier
+        with MODEL_LOAD_LOCK:
             return self._load_classifier()
 
     def _load_classifier(self) -> Callable[[Any], Any]:
