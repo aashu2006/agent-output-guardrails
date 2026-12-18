@@ -4,6 +4,8 @@ I check AI replies before users see them. I redact personal data, validate JSON 
 
 [Playground](https://agent-output-guardrails.streamlit.app/?embed=true) · [PyPI](https://pypi.org/project/agent-output-guardrails/) · [Docs](docs/README.md)
 
+https://github.com/user-attachments/assets/b3002c04-b4c5-4fb9-93c3-dc1afc00a0a0
+
 **Try it in your app**
 
 Python 3.10+ · No API key or model download needed.
