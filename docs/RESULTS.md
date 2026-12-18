@@ -455,3 +455,60 @@ Allow space for the 2.24 GB weights plus the runtime. The largest observed resid
 ## Phase 3 local regression checks
 
 On the Apple M5 with 24 GB RAM, macOS 27.2.1 and Python 3.14, each test used 100 warmed synthetic requests with one caller. OpenMP and MKL were limited to one thread. The [latency commands](BENCHMARKS.md#latency) measured 0.198 ms p95 for schema and default PII, 30.774 ms for the SDK with toxicity and groundedness added, and 31.956 ms for in-process FastAPI with those four checks. These measurements exclude optional names, custom patterns, generation and network time. They check the existing synchronous paths.
+
+## Support replies and payments
+
+18 December 2026, local development checkout. These results are separate from the published 2.2.0 benchmark. Each synthetic reply contains zero or one marked person. A partial mask counts as both a miss and a false alarm. [Fixtures](../benchmarks/entity_cases.py) use repeated sentence patterns. They do not estimate accuracy on customer traffic.
+
+### Support sample
+
+We scored 150 people, 75 company replies and 15 cities before editing the rules. We then used this sample for development. The standard detector used spaCy 3.8.21, en_core_web_sm 3.8.0 and AnyAscii. The India model used local FP32 weights. For the context comparison we replayed the same raw model spans through both filters.
+
+| Detector | Exact people | False spans | Company replies masked | Precision | Recall |
+|---|---:|---:|---:|---:|---:|
+| Standard, 2.2.0 | 106 | 46 | 28 | 69.7% | 70.7% |
+| Standard, local | 107 | 45 | 28 | 70.4% | 71.3% |
+| India model, raw | 146 | 70 | 64 | 67.6% | 97.3% |
+| India model, previous context | 146 | 42 | 36 | 77.7% | 97.3% |
+| India model, local context | 146 | 21 | 15 | 87.4% | 97.3% |
+
+On all 240 support replies, the local FP32 ONNX loader with context returned the same person offsets as the PyTorch model with context. The standard detector also retained all 52 exact redactions and 32 unchanged controls in the earlier contact suite.
+
+The optional context filter recognizes industry terms followed by legal suffixes and more explicit business labels. On the earlier 560 replies, affected company replies fell from six to zero, with the same 278 exact people. On the earlier 140-reply holdout, ten company replies still triggered masks. Short names in payroll and subscription sentences can refer to real people. We retained ambiguous predictions.
+
+The standard detector now tries additional model contexts for a two-word subject before a currency payment. It requires a full PERSON prediction in both title contexts and separate person evidence without a title. A company or place label on the original subject vetoes this extra pass. It does not remove an existing PERSON prediction.
+
+### Separate payment sample
+
+After the changes, we tested 60 person and 60 company replies using 20 repeated name stems. This set was kept out of tuning. The released standard model caught 42 people and changed 19 company replies. The local standard model caught 43 and changed 19. The India model caught all 60 people with or without context. Context reduced affected company replies from 41 to 15. Its 80% precision remains below the 95% goal.
+
+### Streamlit trial
+
+Local Streamlit 1.67 AppTest, Apple M5, 24 GB, offline provider, one PyTorch thread, all four checks enabled. We used one synthetic English payment sentence with no source, so schema and grounding did not apply. Fresh processes loaded the app with either the English detector or a temporary India model override shared by the test engines. Each ran one cold check followed by 12 repeats. Times include the Python rerun and exclude the browser and network.
+
+| Configuration | Masked payer only | Median warm check | Peak process memory |
+|---|---|---:|---:|
+| Original English | No | 44.2 ms | 1,143 MiB |
+| Local English | Yes | 43.6 ms | 1,145 MiB |
+| India FP32 with context | Yes | 82.5 ms | 2,684 MiB |
+
+The hosted playground remains on 2.2.0. The stronger model used about 1.5 GiB more memory in this local test. Verify the actual host budget and test concurrent sessions before considering a switch.
+
+### Four callers on CPU
+
+Same M5, Python 3.12.13, FP32 ONNX with six threads for names, one for each other session, static schema labels, queued short fields and four workers. Each [load test](BENCHMARKS.md#cpu-name-experiments) processed 384 warmed requests with schema, PII including Indian names, toxicity and grounding. The organization filter was off. FastAPI ran in process.
+
+| p95 in ms | Round 1 | Round 2 | Round 3 |
+|---|---:|---:|---:|
+| Current SDK | 147.43 | 156.39 | 142.99 |
+| Current API | 196.39 | 164.09 | 145.52 |
+| Trial FIFO scheduler, SDK | 211.77 | 234.73 | 276.09 |
+| Trial FIFO scheduler, API | 173.92 | 197.00 | 178.17 |
+
+Three of six current trials and zero of six FIFO trials met 150 ms. The FIFO experiment let only the first waiting request start a batch. It ran after the baseline, so machine load may have affected the comparison. We kept the current scheduler.
+
+In a separate 128-request SDK profile, the name graph took 3.91 seconds across 43 calls. Of 5,535 input positions, 2,908 were real tokens. Padding accounted for 47.5% of positions. That fraction does not directly measure wasted time. Splitting by length could increase graph calls. Neither enabling thread spinning nor changing the runtime's dynamic block size beat the six-thread baseline in short trials.
+
+### Core and full-model checks
+
+On the same M5 with Python 3.14, one caller and 100 warmed requests per trial, schema and default PII measured 0.208 ms p95. Adding toxicity and grounding measured 30.964 ms for the SDK and 32.473 ms for in-process FastAPI. These trials used one OpenMP and MKL thread and excluded optional names, generation and network time.

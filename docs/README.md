@@ -147,7 +147,7 @@ HF_HUB_OFFLINE=1 python -m benchmarks.toxicity_batch
 
 Pass `organization_context=True` to `load_indic_detector` to suppress predicted person spans inside explicit business fields or business phrases. This is off by default. A sole proprietor's name or a person entered in a company field can be left visible. Keep the default for sensitive workloads. Ambiguous contacts can still be masked. [See the separate evaluation sets](RESULTS.md#organization-context).
 
-For CPU inference, [export the FP32 model](BENCHMARKS.md#cpu-name-experiments) and install the ML and ONNX extras. The experimental CPU loader uses the raw PERSON head. It accepts the same `name_detector` slot in the engine.
+For CPU inference, [export the FP32 model](BENCHMARKS.md#cpu-name-experiments) and install the ML and ONNX extras. The experimental CPU loader uses the raw PERSON head by default. In the local checkout, it also accepts `organization_context=True` with the same privacy trade-offs as the PyTorch detector. It accepts the same `name_detector` slot in the engine.
 
 ```python
 from agent_output_guardrails.checks.indic_onnx import load_onnx_names

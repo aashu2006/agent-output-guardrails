@@ -134,10 +134,37 @@ def contextual_people(text: str, model, known: set[tuple[int, int]]) -> Iterator
             yield start, end
 
 
+def _payer(text: str, model, entities) -> tuple[int, int] | None:
+    """Require multiple PERSON predictions before extending a payment subject."""
+    subject, verb, amount = text[:100].partition(" paid ")
+    if not verb or len(amount) < 2 or amount[0] not in "$₹€£" or not amount[1].isdigit():
+        return None
+    words = subject.split(" ")
+    if len(words) != 2 or any(not w.isalpha() or not w.istitle() or w.lower() in _NON_NAMES
+                              for w in words):
+        return None
+    # Never replace an organization/place prediction or a longer original span.
+    for ent in entities:
+        if ent.start_char >= len(subject):
+            continue
+        if ent.label_ != "PERSON" or ent.end_char > len(subject) or ent.text == subject:
+            return None
+    # Titles alone can turn companies into people. Also require a PERSON in
+    # a neutral sentence, allowing a surname-only prediction there.
+    neutral = model(f"My colleague {subject} called.")
+    if not any(e.label_ == "PERSON" and e.text in (words[1], subject) for e in neutral.ents):
+        return None
+    if all(any(e.label_ == "PERSON" and e.text == subject
+               for e in model(f"{title} {subject} arrived.").ents) for title in ("Ms.", "Mr.")):
+        return (0, len(subject))
+    return None
+
+
 def person_offsets(text: str, model) -> list[tuple[int, int]]:
     people = []
     mixed = _PARTICLE.search(text) is not None
-    for ent in model(text).ents:
+    entities = model(text).ents
+    for ent in entities:
         if ent.label_ != "PERSON":
             continue
         if ent.text.casefold() in _PLACES and re.search(r"\bname\s*[:=]\s*$", text[max(0, ent.start_char - 24):ent.start_char], re.I):
@@ -156,5 +183,8 @@ def person_offsets(text: str, model) -> list[tuple[int, int]]:
             continue
         people.append((ent.start_char, ent.end_char))
     extra = list(contextual_people(text, model, set(people)))
+    payer = _payer(text, model, entities)
+    if payer and payer not in extra:
+        extra.append(payer)
     # A full-name prediction supersedes a surname within it.
     return extra + [(a, b) for a, b in people if not any(x <= a and b <= y for x, y in extra)]

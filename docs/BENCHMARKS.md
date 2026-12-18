@@ -180,4 +180,6 @@ Add `--api` to the last command for in-process FastAPI. The name session uses si
 
 ## Platform probe
 
+Run `HF_HUB_OFFLINE=1 python -m benchmarks.platform_probe` with the `ner` extra and English model for the standard detector. Pass the local India model folder to compare in a separate process. Both runs include the [support and payment samples](../benchmarks/entity_cases.py). The raw column is the detector output. The contextual column simulates the organization filter on those spans. The playground uses the standard detector without that filter. Timings include the filter.
+
 After downloading the pinned files, run `python -m benchmarks.platform_probe ../indic-ner` with the ML dependencies, Transformers 4.51.3 and psutil. This measures single-caller FP32 CPU names, peak process memory and exact spans. It reports raw and context-filtered counts for three synthetic sets. Company errors count affected replies. Precision counts each false span separately. The [platform workflow](../.github/workflows/platforms.yml) runs this probe and core checks on Linux, macOS and Windows for relevant PRs into dev.

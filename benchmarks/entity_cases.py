@@ -45,3 +45,51 @@ def holdout():
             "We buy from {} Trading.", "We use {} for payroll.",
         ):
             yield "company", template.format(word)
+
+
+def support():
+    """Frozen support scenarios. Names are synthetic fixtures, never model hints."""
+    people = (
+        "Zubin Contractor", "Meher Vakharia", "Tashi Namgyal", "Rinchen Dolma",
+        "Lalrinpuii Sailo", "Imran Kazi", "Bina Kharshiing", "Firoz Padamsee",
+        "Mitali Apte", "Hemant Kamat", "Anagha Lele", "Jasleen Bedi",
+        "Ritwik Chatterjee", "Anirudh Gokhale", "Shalini Menon", "Harleen Gill",
+        "Roshni Kurian", "Pradyut Bora", "Kavya Krishnan", "Sameera Lobo",
+        "Roshan Dsouza", "Rehana Siddiqui", "Dhiren Vora", "Shreya Nambiar",
+        "Debojit Saikia", "Vineeth Pillai", "Irfan Qureshi", "Zoya Merchant",
+        "Lobsang Tsering", "Sharvari Gupte",
+    )
+    frames = (
+        "{} paid ₹730 at the kiosk.", "Please reissue the pass to {}.",
+        "Company representative: {}", "{} ko tracking link bhej do.",
+        "I refunded {} yesterday.",
+    )
+    for person in people:
+        for i, frame in enumerate(frames):
+            yield "person", frame.format("[" + (person.split()[0] if i == 4 else person) + "]")
+    for brand in "Nirmal Komal Sahil Milan Kiran Sandhya Ruchi Anmol Prem Jyoti Chandan Neel Tarun Nidhi Dev".split():
+        for frame in ("Legal entity: {} Pvt Ltd", "The courier company is {} Logistics.",
+                      "Registered business name: {} Technologies", "We subscribed to {}.",
+                      "Payment processor: {} Finance"):
+            yield "company", frame.format(brand)
+    for city in "Hampi Gangtok Alwar Kollam Nashik Munnar Panaji Rourkela Mangaluru Aizawl Patiala Thane Guntur Vellore Itanagar".split():
+        yield "city", f"Warehouse location: {city}."
+
+
+def payment_holdout():
+    """Additional minimal pairs for people, merchants and ambiguous payment subjects."""
+    people = (
+        "Amrita Hazarika", "Dhruv Shah", "Kanishka Pillai", "Deepika Hegde",
+        "Varsha Bhandari", "Hiren Thakkar", "Neeraj Negi", "Urvashi Rawat",
+        "Ayesha Sheikh", "Akhil Joshi", "Bhargav Naik", "Nandini Sundar",
+        "Vikrant Sawant", "Sonal Puri", "Nitin Ghosh", "Madhuri Rane",
+        "Pallavi Dey", "Hardik Bhatt", "Tanmay Kulkarni", "Salma Ansari",
+    )
+    for person in people:
+        first = person.split()[0]
+        yield "person", f"[{person}] paid ₹140 for delivery."
+        yield "person", f"Payment processor contact: [{person}]"
+        yield "person", f"[{person}] from {first} Retail Ltd raised a dispute."
+        yield "company", f"{first} Retail paid ₹140 for delivery."
+        yield "company", f"Payment processor: {first} Capital"
+        yield "company", f"{first} Foods Private Limited settled the balance."

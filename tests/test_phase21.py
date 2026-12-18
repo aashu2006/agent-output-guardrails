@@ -9,7 +9,8 @@ from benchmarks.latency_bench import BenchmarkSchema
 
 def test_independent_entity_sets():
     seen = set()
-    for size, cases in [(240, india_cases.challenge), (560, entity_cases.challenge), (140, entity_cases.holdout)]:
+    for size, cases in [(240, india_cases.challenge), (560, entity_cases.challenge), (140, entity_cases.holdout),
+                        (240, entity_cases.support), (120, entity_cases.payment_holdout)]:
         rows = list(cases())
         assert len(rows) == size
         for _, marked in rows:
@@ -24,6 +25,10 @@ def test_independent_entity_sets():
     ("Please contact Orbit Logistics for a quote.", "Orbit"),
     ("Employer: Orbit Bank", "Orbit Bank"),
     ("Nova Pvt Ltd signed.", "Nova"),
+    ("Orbit Electronics Pvt. Ltd submitted a quote.", "Orbit Electronics"),
+    ("The company is Orbit Finance.", "Orbit"),
+    ("Payment processor: Orbit Capital", "Orbit"),
+    ("Legal entity: Orbit Technologies", "Orbit"),
 ])
 def test_business_context_filters_only_supported_predictions(line, word):
     start = line.index(word)
@@ -31,6 +36,8 @@ def test_business_context_filters_only_supported_predictions(line, word):
 
 
 @pytest.mark.parametrize("line", [
+    "We use Aman for payroll.", "Payment processor contact: Aman",
+    "Aman joined Nova Electronics Pvt Ltd.", "Aman from Nova Finance Ltd called.",
     "Please contact Aman.", "Aman works at Star Motors.", "Company contact: Aman",
     "Company name: Aman Verma", "Aman from Orbit Bank called.", "Employer: Aman handles our account.",
 ])
@@ -67,3 +74,20 @@ def test_invalid_settings_rejected_before_loading(tmp_path):
         load_indic_detector(tmp_path, organization_context="false")
     with pytest.raises(ValueError):
         load_indic_detector(tmp_path, batch_requests=True)
+
+
+@pytest.mark.parametrize("batched", [False, True])
+def test_cpu_organization_context_is_opt_in(monkeypatch, tmp_path, batched):
+    from agent_output_guardrails.checks import indic_onnx
+
+    def predict(texts):
+        return [[(0, 5)] for _ in texts]
+
+    monkeypatch.setattr(indic_onnx, "_load", lambda *args: IndicDetector(predict))
+    assert load_onnx_names(tmp_path, tmp_path)("Orbit Motors Ltd") == [(0, 5)]
+    detect = load_onnx_names(tmp_path, tmp_path, batch_requests=batched, organization_context=True)
+    lookup = detect.for_fields(["Orbit Motors Ltd", "Rohan called."])
+    assert lookup("Orbit Motors Ltd") == []
+    assert lookup("Rohan called.") == [(0, 5)]
+    with pytest.raises(ValueError):
+        load_onnx_names(tmp_path, tmp_path, organization_context="false")

@@ -19,13 +19,27 @@ def _static_fields(detector, schema):
     return predict
 
 
-def load_onnx_names(source, folder, *, threads=1, schema=None, batch_requests=False):
+def load_onnx_names(source, folder, *, threads=1, schema=None, batch_requests=False,
+                    organization_context=False):
     """Load trusted local weights. Pass a fixed Pydantic class for static field reuse."""
     if type(threads) is not int or threads < 1 or type(batch_requests) is not bool:
         raise ValueError("Invalid CPU execution settings")
+    if type(organization_context) is not bool:
+        raise ValueError("organization_context must be a boolean")
     detector = _load(Path(source), Path(folder), "head", threads)
     predict = detector._predict if schema is None else _static_fields(detector, schema)
-    return IndicDetector(_ShortBatch(predict) if batch_requests else predict)
+    if batch_requests:
+        predict = _ShortBatch(predict)
+    if not organization_context:
+        return IndicDetector(predict)
+
+    from agent_output_guardrails.checks.organization_context import filter_organizations
+
+    def contextual(texts):
+        return [filter_organizations(text, spans)
+                for text, spans in zip(texts, predict(texts), strict=True)]
+
+    return IndicDetector(contextual)
 
 
 def _load(source, folder, mode, threads):
