@@ -1,4 +1,4 @@
-"""Offline CPU comparison on three synthetic sets. Prints only aggregate results."""
+"""Offline CPU comparison on synthetic sets. Prints only aggregate results."""
 import argparse
 from collections import Counter
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from benchmarks import entity_cases, india_cases
-from benchmarks.india_ner import indic_detector, peak_mib, percentile
+from benchmarks.india_ner import indic_detector, peak_mib, percentile, sdk_detector
 from agent_output_guardrails.checks.organization_context import filter_organizations
 
 
@@ -34,13 +34,16 @@ def measure(detector, cases):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", type=Path, nargs="?", help="Omit for the standard spaCy detector")
     args = parser.parse_args()
-    import torch
-    print(platform.platform(), platform.machine(), platform.python_version(), torch.__version__)
-    detector = indic_detector(args.folder)
+    print(platform.platform(), platform.machine(), platform.python_version())
+    if args.folder:
+        import torch
+        print("torch", torch.__version__)
+    detector = indic_detector(args.folder) if args.folder else sdk_detector()
     for text in ("Hello.", "Please call Priya.", "नाम: सीमा राय"):
         detector(text)
     for name, cases in (("original", india_cases.challenge), ("fresh", entity_cases.challenge),
-                        ("holdout", entity_cases.holdout)):
+                        ("holdout", entity_cases.holdout), ("support", entity_cases.support),
+                        ("payments", entity_cases.payment_holdout)):
         print(name, json.dumps(measure(detector, cases())), flush=True)

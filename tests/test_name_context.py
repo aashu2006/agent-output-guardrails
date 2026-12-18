@@ -111,3 +111,46 @@ def test_unseen_names_are_separate_from_hints():
     for items in GROUPS.values():
         for _, name in items:
             assert name.split()[0].casefold() not in name_context._GIVEN_NAMES
+
+
+def test_payment_requires_person_evidence():
+    def no_names(text):
+        return SimpleNamespace(ents=[])
+
+    assert not name_context.person_offsets("Example Person paid $12.", no_names)
+
+    def company(text):
+        if text.startswith("Example Person"):
+            return SimpleNamespace(ents=[SimpleNamespace(
+                label_="ORG", text="Example Person", start_char=0, end_char=14,
+            )])
+        pytest.fail("An organization should not be reclassified by the payment pass")
+
+    assert not name_context.person_offsets("Example Person paid $12.", company)
+
+
+@pytest.mark.slow
+def test_payment_name_and_merchant_boundaries():
+    pytest.importorskip("en_core_web_sm")
+    scanner = pii.PIIScanner(["person_name"])
+    for ending in ("", "."):
+        result = scanner.check("Akshat Patil paid $20 to Subway" + ending)
+        assert result.transformed_output == "[PERSON_NAME] paid $20 to Subway" + ending
+    for business in ("Google Pay", "Air India", "Indian Railways", "Kotak Bank"):
+        result = scanner.check(f"{business} paid $20 to Subway")
+        assert result.passed and result.transformed_output is None
+
+
+def test_payment_model_error_blocks_instead_of_returning_original(monkeypatch):
+    from agent_output_guardrails import GuardrailEngine, PolicyConfig
+
+    def broken_model(text):
+        if text.startswith("My colleague"):
+            raise RuntimeError("unavailable")
+        return SimpleNamespace(ents=[])
+
+    monkeypatch.setattr(pii, "_person_spans", lambda text: name_context.person_offsets(text, broken_model))
+    with GuardrailEngine(config=PolicyConfig(enabled=["pii"], pii_categories=["person_name"])) as engine:
+        result = engine.validate("Example Person paid $12.")
+        assert result.action.value == "block" and result.output is None
+        assert result.metadata["checks"]["pii"]["error"]
